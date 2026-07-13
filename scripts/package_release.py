@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import stat
 import sys
+import tempfile
+import unicodedata
 import zipfile
 from collections import Counter
 from pathlib import Path, PurePosixPath
@@ -53,6 +57,20 @@ EXCLUDED_PARTS = {
 
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".log"}
 DRIVE_PATH = re.compile(r"^[A-Za-z]:")
+WINDOWS_RESERVED_NAMES = {
+    "CON",
+    "PRN",
+    "AUX",
+    "NUL",
+    *(f"COM{number}" for number in range(1, 10)),
+    *(f"LPT{number}" for number in range(1, 10)),
+}
+
+FIXED_ZIP_DATETIME = (1980, 1, 1, 0, 0, 0)
+MAX_MEMBER_COUNT = 2048
+MAX_MEMBER_SIZE = 256 * 1024 * 1024
+MAX_TOTAL_SIZE = 1024 * 1024 * 1024
+MAX_RELEASE_SIZE = 64 * 1024
 
 
 def _is_allowed_member(name: str) -> bool:
@@ -74,19 +92,34 @@ def _is_allowed_member(name: str) -> bool:
 
 def release_files(root: Path) -> Iterator[Path]:
     """Yield sorted files from the explicit release-source allowlist."""
-    root = Path(root)
+    root = Path(root).absolute()
+    resolved_root = root.resolve()
     candidates = [root / name for name in ROOT_FILES]
     candidates.extend(root / name for name in ("config/app_config.json", "ui/index.html"))
     for directory_name in ALLOWED_TREE_SUFFIXES:
         directory = root / directory_name
+        if directory.is_symlink():
+            raise ValueError(f"symlink source path: {directory}")
         if directory.is_dir():
-            candidates.extend(path for path in directory.rglob("*") if path.is_file())
+            for path in directory.rglob("*"):
+                if path.is_symlink():
+                    raise ValueError(f"symlink source path: {path}")
+                if path.is_file():
+                    candidates.append(path)
 
-    files = {
-        path
-        for path in candidates
-        if path.is_file() and _is_allowed_member(path.relative_to(root).as_posix())
-    }
+    files = set()
+    for path in candidates:
+        if path.is_symlink():
+            raise ValueError(f"symlink source path: {path}")
+        if not path.is_file():
+            continue
+        resolved = path.resolve(strict=True)
+        try:
+            resolved.relative_to(resolved_root)
+        except ValueError as exc:
+            raise ValueError(f"source path escapes root: {path}") from exc
+        if _is_allowed_member(path.relative_to(root).as_posix()):
+            files.add(path)
     yield from sorted(files, key=lambda path: path.relative_to(root).as_posix())
 
 
@@ -100,6 +133,33 @@ def _validate_member(name: str) -> None:
     ):
         raise ValueError(f"unsafe archive member: {name}")
 
+    components = name.split("/")
+    if any(
+        component in {"", "."}
+        or component.endswith((".", " "))
+        or ":" in component
+        or component.split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES
+        for component in components
+    ):
+        raise ValueError(f"non-portable archive member: {name}")
+
+
+def _validate_zip_info(info: zipfile.ZipInfo) -> None:
+    if info.is_dir() or info.external_attr & 0x10:
+        raise ValueError(f"non-regular archive member: {info.filename}")
+    if info.create_system == 3:
+        file_type = stat.S_IFMT(info.external_attr >> 16)
+        if file_type not in {0, stat.S_IFREG}:
+            raise ValueError(f"non-regular archive member: {info.filename}")
+
+
+def _zip_info(name: str) -> zipfile.ZipInfo:
+    info = zipfile.ZipInfo(name, FIXED_ZIP_DATETIME)
+    info.create_system = 3
+    info.external_attr = (stat.S_IFREG | 0o644) << 16
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
 
 def _required_missing(names: set[str]) -> list[str]:
     return sorted(set(REQUIRED_FILES) - names)
@@ -108,7 +168,7 @@ def _required_missing(names: set[str]) -> list[str]:
 def build_archive(root: Path, destination: Path, version: str) -> Path:
     """Build a compressed release archive and verify the result."""
     root = Path(root).resolve()
-    destination = Path(destination).resolve()
+    destination = Path(destination).absolute()
     if not isinstance(version, str) or not version.strip():
         raise ValueError("version must not be empty")
 
@@ -133,24 +193,33 @@ def build_archive(root: Path, destination: Path, version: str) -> Path:
     members.sort(key=lambda item: item[0])
 
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(
-        destination,
-        "w",
-        compression=zipfile.ZIP_DEFLATED,
-        compresslevel=9,
-    ) as archive:
-        for name, source in members:
-            _validate_member(name)
-            if isinstance(source, Path):
-                archive.write(source, name)
-            else:
-                archive.writestr(name, source)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{destination.name}.",
+        suffix=".tmp",
+        dir=destination.parent,
+    )
+    os.close(descriptor)
+    temporary = Path(temporary_name)
+    try:
+        with zipfile.ZipFile(
+            temporary,
+            "w",
+            compression=zipfile.ZIP_DEFLATED,
+            compresslevel=9,
+        ) as archive:
+            for name, source in members:
+                _validate_member(name)
+                data = source.read_bytes() if isinstance(source, Path) else source
+                archive.writestr(_zip_info(name), data, compresslevel=9)
 
-    report = verify_archive(destination)
-    if report["version"] != version.strip():
-        raise ValueError(
-            f"release version mismatch: expected {version.strip()}, got {report['version']}"
-        )
+        report = verify_archive(temporary)
+        if report["version"] != version.strip():
+            raise ValueError(
+                f"release version mismatch: expected {version.strip()}, got {report['version']}"
+            )
+        os.replace(temporary, destination)
+    finally:
+        temporary.unlink(missing_ok=True)
     return destination
 
 
@@ -158,12 +227,32 @@ def verify_archive(path: Path) -> dict[str, object]:
     """Validate an archive and return its release report."""
     path = Path(path).resolve()
     with zipfile.ZipFile(path) as archive:
-        names = archive.namelist()
+        infos = archive.infolist()
+        names = [info.filename for info in infos]
         duplicates = sorted(name for name, count in Counter(names).items() if count > 1)
         if duplicates:
             raise ValueError(f"duplicate archive member: {', '.join(duplicates)}")
-        for name in names:
-            _validate_member(name)
+        if len(infos) > MAX_MEMBER_COUNT:
+            raise ValueError("too many archive members")
+
+        canonical_names = {}
+        total_size = 0
+        for info in infos:
+            _validate_zip_info(info)
+            _validate_member(info.filename)
+            canonical = unicodedata.normalize("NFC", info.filename).casefold()
+            previous = canonical_names.get(canonical)
+            if previous is not None:
+                raise ValueError(
+                    f"archive member collision: {previous}, {info.filename}"
+                )
+            canonical_names[canonical] = info.filename
+            if info.file_size > MAX_MEMBER_SIZE:
+                raise ValueError(f"archive member too large: {info.filename}")
+            total_size += info.file_size
+            if total_size > MAX_TOTAL_SIZE:
+                raise ValueError("archive total size too large")
+
         unexpected = sorted(
             name
             for name in names
@@ -178,6 +267,10 @@ def verify_archive(path: Path) -> dict[str, object]:
         missing = _required_missing(name_set)
         if missing:
             raise ValueError(f"archive missing required files: {', '.join(missing)}")
+
+        release_info = archive.getinfo("RELEASE.json")
+        if release_info.file_size > MAX_RELEASE_SIZE:
+            raise ValueError("RELEASE.json too large")
 
         try:
             metadata = json.loads(archive.read("RELEASE.json"))
@@ -207,6 +300,18 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    if args.verify_only:
+        conflicts = [
+            option
+            for option, value in (
+                ("--version", args.version),
+                ("--output", args.output),
+                ("--root", args.root),
+            )
+            if value is not None
+        ]
+        if conflicts:
+            parser.error(f"{', '.join(conflicts)} not allowed with --verify-only")
     try:
         if args.verify_only:
             report = verify_archive(args.verify_only)

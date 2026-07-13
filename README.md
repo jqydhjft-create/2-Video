@@ -109,8 +109,17 @@ Build the versioned source release:
 python scripts\package_release.py --version 0.1.0
 ```
 
-Verify an existing archive without rebuilding it:
+The builder writes and structurally verifies a temporary archive in `dist/`, then
+atomically replaces any previous archive at the destination only after verification
+succeeds.
+
+Structurally verify an existing archive without rebuilding or extracting it:
 
 ```powershell
 python scripts\package_release.py --verify-only dist\2-video-v0.1.0.zip
 ```
+
+Structural verification checks archive identity, paths, entry types, resource limits,
+and the approved runtime contents. The separate release process performs temporary
+extraction, Python compilation, and runtime smoke checks for `/api/health` and `/ui`;
+those startup checks are intentionally not part of `--verify-only`.
