@@ -27,7 +27,7 @@ import urllib.parse
 import urllib.request
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -56,6 +56,7 @@ GATES: dict[str, threading.BoundedSemaphore] = {}
 GATE_SIZES: dict[str, int] = {}
 RUNTIME_META: dict[str, Any] = {"started_at": time.time()}
 TERMINAL_STATES = {"succeeded", "failed", "cancelled", "interrupted"}
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
 
 def utc_ts() -> float:
@@ -68,6 +69,47 @@ def read_json_body(handler: BaseHTTPRequestHandler) -> dict[str, Any]:
         return {}
     raw = handler.rfile.read(length).decode("utf-8")
     return json.loads(raw or "{}")
+
+
+def resolve_ui_asset(request_path: str, ui_root: Path = UI_DIR) -> Path:
+    decoded = urllib.parse.unquote(request_path)
+    if not decoded or "\x00" in decoded or "\\" in decoded:
+        raise ValueError("invalid UI asset path")
+    member = PurePosixPath(decoded)
+    if member.is_absolute() or ".." in member.parts:
+        raise ValueError("UI asset path is outside the UI directory")
+    if any(":" in part for part in member.parts):
+        raise ValueError("invalid UI asset path")
+    resolved_root = ui_root.resolve()
+    resolved = resolved_root.joinpath(*member.parts).resolve()
+    if not is_within(resolved, resolved_root):
+        raise ValueError("UI asset path is outside the UI directory")
+    return resolved
+
+
+def browser_origin_allowed(origin: str | None, host_header: str) -> bool:
+    if not origin:
+        return True
+    try:
+        parsed_origin = urllib.parse.urlsplit(origin)
+        parsed_host = urllib.parse.urlsplit(f"//{host_header}")
+        origin_port = parsed_origin.port or (80 if parsed_origin.scheme == "http" else None)
+        host_port = parsed_host.port or 80
+    except ValueError:
+        return False
+    origin_host = (parsed_origin.hostname or "").lower()
+    request_host = (parsed_host.hostname or "").lower()
+    return (
+        parsed_origin.scheme == "http"
+        and not parsed_origin.username
+        and not parsed_origin.password
+        and not parsed_origin.path
+        and not parsed_origin.query
+        and not parsed_origin.fragment
+        and origin_host in LOOPBACK_HOSTS
+        and origin_host == request_host
+        and origin_port == host_port
+    )
 
 
 def json_bytes(data: Any) -> bytes:
@@ -947,9 +989,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("content-type", content_type)
         self.send_header("content-length", str(len(data)))
-        self.send_header("access-control-allow-origin", "*")
-        self.send_header("access-control-allow-methods", "GET, POST, OPTIONS")
-        self.send_header("access-control-allow-headers", "content-type")
         self.end_headers()
         self.wfile.write(data)
 
@@ -967,7 +1006,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.serve_file(UI_DIR / "index.html")
                 return
             if parsed.path.startswith("/ui/"):
-                self.serve_file(UI_DIR / parsed.path.removeprefix("/ui/"))
+                self.serve_file(resolve_ui_asset(parsed.path.removeprefix("/ui/")))
                 return
             if parsed.path == "/api/health":
                 config = ensure_app_config()
@@ -1041,6 +1080,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         try:
+            if not browser_origin_allowed(self.headers.get("origin"), self.headers.get("host") or ""):
+                self.send_error_json(403, "cross-origin request denied")
+                return
             data = read_json_body(self)
             if parsed.path == "/api/models":
                 self.send_json(model_catalog_request(data))
@@ -1085,7 +1127,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error_json(500, str(exc))
 
     def do_OPTIONS(self) -> None:
-        self.send_bytes(b"", content_type="text/plain")
+        if not browser_origin_allowed(self.headers.get("origin"), self.headers.get("host") or ""):
+            self.send_error_json(403, "cross-origin request denied")
+            return
+        self.send_bytes(b"", status=204, content_type="text/plain")
 
     def serve_file(self, path: Path) -> None:
         path = path.resolve()

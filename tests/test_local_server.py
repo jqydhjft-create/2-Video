@@ -4,6 +4,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 
@@ -332,6 +333,83 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(summary["counts"]["failed"], 1)
         self.assertEqual(summary["counts"]["succeeded"], 1)
         self.assertEqual(summary["average_progress"], 40)
+
+    def test_resolve_ui_asset_rejects_paths_outside_ui_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ui_root = Path(tmp) / "ui"
+            ui_root.mkdir()
+            (ui_root / "index.html").write_text("ok", encoding="utf-8")
+
+            self.assertEqual(
+                local_server.resolve_ui_asset("index.html", ui_root),
+                (ui_root / "index.html").resolve(),
+            )
+            for unsafe in (
+                "../secret.txt",
+                "%2e%2e/secret.txt",
+                "..%2fsecret.txt",
+                r"..\secret.txt",
+                "C:/Users/user/.ssh/id_rsa",
+                r"C:\Users\user\.ssh\id_rsa",
+                r"\\server\share\secret.txt",
+                "/etc/passwd",
+            ):
+                with self.subTest(unsafe=unsafe):
+                    with self.assertRaises(ValueError):
+                        local_server.resolve_ui_asset(unsafe, ui_root)
+
+    def test_browser_origin_allows_only_matching_loopback_origin(self):
+        self.assertTrue(local_server.browser_origin_allowed(None, "127.0.0.1:8765"))
+        self.assertTrue(
+            local_server.browser_origin_allowed(
+                "http://127.0.0.1:8765",
+                "127.0.0.1:8765",
+            )
+        )
+        self.assertTrue(
+            local_server.browser_origin_allowed(
+                "http://localhost:8765",
+                "localhost:8765",
+            )
+        )
+        for origin, host in (
+            ("https://evil.example", "127.0.0.1:8765"),
+            ("http://127.0.0.1:9999", "127.0.0.1:8765"),
+            ("http://evil.example:8765", "evil.example:8765"),
+            ("null", "127.0.0.1:8765"),
+        ):
+            with self.subTest(origin=origin, host=host):
+                self.assertFalse(local_server.browser_origin_allowed(origin, host))
+
+    def test_http_server_blocks_ui_escape_and_cross_origin_post(self):
+        server = local_server.ThreadingHTTPServer(("127.0.0.1", 0), local_server.Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base_url = f"http://127.0.0.1:{server.server_port}"
+        try:
+            with self.assertRaises(urllib.error.HTTPError) as traversal:
+                urllib.request.urlopen(f"{base_url}/ui/%2e%2e/README.md")
+            self.assertEqual(traversal.exception.code, 400)
+
+            request = urllib.request.Request(
+                f"{base_url}/api/health",
+                data=b"{}",
+                headers={
+                    "Content-Type": "application/json",
+                    "Origin": "https://evil.example",
+                },
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as cross_origin:
+                urllib.request.urlopen(request)
+            self.assertEqual(cross_origin.exception.code, 403)
+
+            with urllib.request.urlopen(f"{base_url}/api/health") as response:
+                self.assertIsNone(response.headers.get("Access-Control-Allow-Origin"))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
 
 
 if __name__ == "__main__":
