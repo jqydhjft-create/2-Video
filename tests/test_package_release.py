@@ -57,7 +57,7 @@ class PackageReleaseTests(unittest.TestCase):
                 names = handle.namelist()
 
         self.assertEqual(report["version"], "0.1.0")
-        self.assertGreater(report["file_count"], 0)
+        self.assertEqual(report["file_count"], len(names))
         self.assertIn("RELEASE.json", names)
 
     def test_verify_rejects_traversal_member(self):
