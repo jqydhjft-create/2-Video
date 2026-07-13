@@ -95,9 +95,12 @@ class PackageReleaseTests(unittest.TestCase):
     def test_verify_rejects_unsafe_members(self):
         unsafe_members = (
             "../secret.txt",
+            "dir/../secret.txt",
+            "dir/subdir/../../secret.txt",
             r"..\secret.txt",
             r"dir\..\secret.txt",
             "C:/secret.txt",
+            "C:secret.txt",
             r"C:\secret.txt",
             "/rooted.txt",
             r"\\server\share\secret.txt",
