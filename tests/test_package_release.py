@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import warnings
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -13,6 +14,7 @@ REQUIRED_RUNTIME_FILES = (
     "README.md",
     "ui/index.html",
     "scripts/local_server.py",
+    "scripts/project_runtime.py",
     "scripts/video_pipeline.py",
 )
 
@@ -30,11 +32,16 @@ class PackageReleaseTests(unittest.TestCase):
             "config/runtime_state.json",
             "config/runtime_errors.jsonl",
             "projects/private/output/video.mp4",
+            "projects/another-project/storyboard.json",
             "__pycache__/app.pyc",
-            ".superpowers/temp.html",
-            "dist/old.zip",
-            ".pytest_cache/v/cache/nodeids",
+            "scripts/nested/__pycache__/helper.pyc",
             "tests/__pycache__/test_package_release.pyc",
+            ".superpowers/temp.html",
+            ".superpowers/plans/draft.md",
+            "dist/old.zip",
+            "dist/nightly/release.zip",
+            ".pytest_cache/v/cache/nodeids",
+            ".pytest_cache/unrelated/state.json",
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -43,8 +50,32 @@ class PackageReleaseTests(unittest.TestCase):
 
             files = {path.relative_to(root).as_posix() for path in release_files(root)}
 
-        self.assertTrue(set(REQUIRED_RUNTIME_FILES).issubset(files))
-        self.assertTrue(set(excluded).isdisjoint(files))
+        missing_runtime = set(REQUIRED_RUNTIME_FILES) - files
+        leaked_fixtures = set(excluded) & files
+        self.assertSetEqual(missing_runtime, set(), "release omitted required runtime files")
+        self.assertSetEqual(leaked_fixtures, set(), "release included forbidden fixture files")
+
+        for prefix in ("projects/", "dist/", ".superpowers/", ".pytest_cache/"):
+            leaked = {name for name in files if name.startswith(prefix)}
+            self.assertSetEqual(leaked, set(), f"release included forbidden {prefix} descendants")
+
+        forbidden_components = {"__pycache__"}
+        leaked = {
+            name
+            for name in files
+            if forbidden_components.intersection(PurePosixPath(name).parts)
+        }
+        self.assertSetEqual(leaked, set(), "release included files from __pycache__ directories")
+
+        runtime_state_files = {
+            "config/runtime_state.json",
+            "config/runtime_errors.jsonl",
+        }
+        self.assertSetEqual(
+            files & runtime_state_files,
+            set(),
+            "release included generated config runtime state",
+        )
 
     def test_build_and_verify_complete_archive(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -56,17 +87,42 @@ class PackageReleaseTests(unittest.TestCase):
             with zipfile.ZipFile(archive) as handle:
                 names = handle.namelist()
 
+        expected_members = set(REQUIRED_RUNTIME_FILES) | {"RELEASE.json"}
         self.assertEqual(report["version"], "0.1.0")
-        self.assertEqual(report["file_count"], len(names))
-        self.assertIn("RELEASE.json", names)
+        self.assertSetEqual(set(names), expected_members, "archive member set does not match runtime policy")
+        self.assertEqual(report["file_count"], len(expected_members))
 
-    def test_verify_rejects_traversal_member(self):
+    def test_verify_rejects_unsafe_members(self):
+        unsafe_members = (
+            "../secret.txt",
+            r"..\secret.txt",
+            r"dir\..\secret.txt",
+            "C:/secret.txt",
+            r"C:\secret.txt",
+            "/rooted.txt",
+            r"\\server\share\secret.txt",
+            "//server/share/secret.txt",
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            archive = Path(tmp) / "unsafe.zip"
-            with zipfile.ZipFile(archive, "w") as handle:
-                handle.writestr("../secret.txt", "secret")
+            for index, member in enumerate(unsafe_members):
+                with self.subTest(member=member):
+                    archive = Path(tmp) / f"unsafe-{index}.zip"
+                    with zipfile.ZipFile(archive, "w") as handle:
+                        handle.writestr(member, "secret")
 
-            with self.assertRaisesRegex(ValueError, "unsafe archive member"):
+                    with self.assertRaisesRegex(ValueError, "unsafe archive member"):
+                        verify_archive(archive)
+
+    def test_verify_rejects_duplicate_archive_member(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "duplicate.zip"
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                with zipfile.ZipFile(archive, "w") as handle:
+                    handle.writestr("RELEASE.json", json.dumps({"version": "0.1.0"}))
+                    handle.writestr("RELEASE.json", json.dumps({"version": "0.1.0"}))
+
+            with self.assertRaisesRegex(ValueError, "duplicate archive member"):
                 verify_archive(archive)
 
     def test_verify_rejects_missing_required_runtime_members(self):
