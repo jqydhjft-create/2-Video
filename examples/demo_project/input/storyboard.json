@@ -1,0 +1,85 @@
+{
+  "episode": {
+    "title": "demo",
+    "source_format": "existing_storyboard",
+    "mode": "direct"
+  },
+  "groups": [
+    {
+      "group_id": 1,
+      "duration": 10,
+      "references": {
+        "characters": ["郑归晚"],
+        "crowds": [],
+        "scenes": ["雪夜门廊"],
+        "props": []
+      },
+      "segments": [
+        {
+          "time_range": "t0~10s",
+          "theme": "主角回头",
+          "slices": [
+            {
+              "time": "t0~4s",
+              "type": "剧情时段",
+              "action": "郑归晚站在门廊前，听见身后脚步声后缓慢回头。",
+              "camera": "中近景，缓慢推近",
+              "sound": "脚步声和风声",
+              "lighting": "冷蓝月光从左侧照入，灯笼暖光在脸侧形成边缘光",
+              "dialogue": "",
+              "markers": ["确定"]
+            },
+            {
+              "time": "t4~10s",
+              "type": "情绪留白",
+              "action": "她抬眼看向镜头，雪落在肩头，画面停在紧张表情。",
+              "camera": "面部特写，静态镜头",
+              "sound": "风声变弱",
+              "lighting": "脸部保留冷暖对比",
+              "dialogue": "你终于来了。",
+              "markers": ["确定"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "group_id": 2,
+      "duration": 10,
+      "references": {
+        "characters": ["郑归晚"],
+        "crowds": [],
+        "scenes": ["雪夜门廊"],
+        "props": []
+      },
+      "segments": [
+        {
+          "time_range": "t10~20s",
+          "theme": "主角走向门廊",
+          "slices": [
+            {
+              "time": "t10~14s",
+              "type": "剧情时段",
+              "action": "郑归晚转身走向雪夜门廊，白色外套被风吹起，脚步踩过积雪。",
+              "camera": "背影中景，跟拍向前",
+              "sound": "雪地脚步声，远处风声",
+              "lighting": "红灯笼暖光逐渐照亮她的肩背，背景保持冷蓝夜色",
+              "dialogue": "",
+              "markers": ["确定"]
+            },
+            {
+              "time": "t14~20s",
+              "type": "剧情时段",
+              "action": "她停在木门前，抬手触碰门环，门内透出一线暖光。",
+              "camera": "手部和门环特写，轻微推近",
+              "sound": "金属门环轻响",
+              "lighting": "门缝暖光从右侧溢出，雪地反射冷光",
+              "dialogue": "",
+              "markers": ["确定"]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

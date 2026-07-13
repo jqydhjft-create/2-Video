@@ -1,0 +1,30 @@
+[
+  {
+    "id": "group_001",
+    "prompt": "Storyboard group 1.\nDuration: 10 seconds.\ncharacters: 郑归晚.\nscenes: 雪夜门廊.\nTime range: t0~10s.\nt0~4s 郑归晚站在门廊前，听见身后脚步声后缓慢回头。 中近景，缓慢推近 冷蓝月光从左侧照入，灯笼暖光在脸侧形成边缘光 脚步声和风声\nt4~10s 她抬眼看向镜头，雪落在肩头，画面停在紧张表情。 面部特写，静态镜头 脸部保留冷暖对比 风声变弱 你终于来了。\nUse the attached references to preserve character, scene, and prop consistency.",
+    "image_urls": [
+      "https://getapib.org/image/9998216399781354-a0804dea-818c-4abd-afee-bed46d7d5e97-image_task_01KX3DNEVHR8YGZY7K8VSRPSCN.png",
+      "https://getapib.org/image/9998216399779612-b9420a38-03b3-4616-b950-75be4ad95bdd-image_task_01KX3DNEVM0T5GAKJCJATNRVYE.png"
+    ],
+    "ratio": "9:16",
+    "duration": 10,
+    "resolution": "480p",
+    "metadata": {
+      "group_id": 1
+    }
+  },
+  {
+    "id": "group_002",
+    "prompt": "Storyboard group 2.\nDuration: 10 seconds.\ncharacters: 郑归晚.\nscenes: 雪夜门廊.\nTime range: t10~20s.\nt10~14s 郑归晚转身走向雪夜门廊，白色外套被风吹起，脚步踩过积雪。 背影中景，跟拍向前 红灯笼暖光逐渐照亮她的肩背，背景保持冷蓝夜色 雪地脚步声，远处风声\nt14~20s 她停在木门前，抬手触碰门环，门内透出一线暖光。 手部和门环特写，轻微推近 门缝暖光从右侧溢出，雪地反射冷光 金属门环轻响\nUse the attached references to preserve character, scene, and prop consistency.",
+    "image_urls": [
+      "https://getapib.org/image/9998216399781354-a0804dea-818c-4abd-afee-bed46d7d5e97-image_task_01KX3DNEVHR8YGZY7K8VSRPSCN.png",
+      "https://getapib.org/image/9998216399779612-b9420a38-03b3-4616-b950-75be4ad95bdd-image_task_01KX3DNEVM0T5GAKJCJATNRVYE.png"
+    ],
+    "ratio": "9:16",
+    "duration": 10,
+    "resolution": "480p",
+    "metadata": {
+      "group_id": 2
+    }
+  }
+]

@@ -1,0 +1,30 @@
+{
+  "group_001": {
+    "id": "group_001",
+    "name": null,
+    "type": null,
+    "remote_id": "task_01KX3GG0FE330ZK8BDDVEP4F29",
+    "status": "completed",
+    "urls": [
+      "https://getapib.org/video/9998216396670378-29216e65-787a-4929-a87f-873344b2a26f-video_task_01KX3GG0FE330ZK8BDDVEP4F29.mp4"
+    ],
+    "files": [
+      "D:\\skill\\image2-video-pipeline\\examples\\demo_project\\output\\videos\\group_001_1.mp4"
+    ],
+    "url": "https://getapib.org/video/9998216396670378-29216e65-787a-4929-a87f-873344b2a26f-video_task_01KX3GG0FE330ZK8BDDVEP4F29.mp4"
+  },
+  "group_002": {
+    "id": "group_002",
+    "name": null,
+    "type": null,
+    "remote_id": "task_01KX3GG0FKH414D0941NBJKK49",
+    "status": "completed",
+    "urls": [
+      "https://getapib.org/video/9998216396712612-94bfdea4-8a00-447d-93cd-47406f45282b-video_task_01KX3GG0FKH414D0941NBJKK49.mp4"
+    ],
+    "files": [
+      "D:\\skill\\image2-video-pipeline\\examples\\demo_project\\output\\videos\\group_002_1.mp4"
+    ],
+    "url": "https://getapib.org/video/9998216396712612-94bfdea4-8a00-447d-93cd-47406f45282b-video_task_01KX3GG0FKH414D0941NBJKK49.mp4"
+  }
+}

@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Primary Codex/MCP entrypoint for the standalone Image2 Video Pipeline app."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from mcp_adapter import main
+
+
+if __name__ == "__main__":
+    main()

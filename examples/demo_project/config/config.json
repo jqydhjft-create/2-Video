@@ -1,0 +1,30 @@
+{
+  "api": {
+    "provider": "apimart",
+    "image2_base_url": "https://api.apimart.ai/v1",
+    "seedance_base_url": "https://api.apimart.ai/v1",
+    "image2_create_path": "/images/generations",
+    "image2_get_path": "/tasks/{task_id}",
+    "seedance_create_path": "/videos/generations",
+    "seedance_get_path": "/tasks/{task_id}",
+    "user_agent": "image2-video-pipeline/0.1",
+    "poll_interval_seconds": 10,
+    "timeout_seconds": 1800
+  },
+  "models": {
+    "image2": "gpt-image-2",
+    "seedance": "doubao-seedance-2.0"
+  },
+  "defaults": {
+    "ratio": "9:16",
+    "duration": 10,
+    "resolution": "480p",
+    "asset_size": "9:16",
+    "asset_resolution": "2k",
+    "video_size": "9:16",
+    "generate_audio": false,
+    "n": 1,
+    "asset_concurrency": 4,
+    "video_concurrency": 4
+  }
+}
