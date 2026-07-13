@@ -191,6 +191,16 @@ class UIContractTests(unittest.TestCase):
         missing = [marker for marker in markers if marker not in self.html]
         self.assertFalse(missing, f"Missing job log ownership markers: {missing}")
 
+    def test_overview_requires_a_valid_storyboard_group(self):
+        markers = (
+            "function storyboardGroups()",
+            "const groups = storyboardGroups();",
+            "const hasStoryboard = storyboardGroups().length > 0;",
+            '${hasStoryboard ? "分镜已载入" : "待导入分镜"}',
+        )
+        missing = [marker for marker in markers if marker not in self.html]
+        self.assertFalse(missing, f"Missing storyboard readiness markers: {missing}")
+
 
 if __name__ == "__main__":
     unittest.main()
