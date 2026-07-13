@@ -25,11 +25,13 @@ class UIContractTests(unittest.TestCase):
 
         for marker in markers:
             with self.subTest(marker=marker):
-                self.assertIn(marker, self.html)
+                self.assertTrue(marker in self.html, f"Missing UI marker: {marker}")
 
     def test_mobile_specific_layout_is_absent(self):
-        self.assertNotIn("max-width: 720px", self.html)
-        self.assertNotIn("mobile-nav", self.html)
+        forbidden = "max-width: 720px"
+        self.assertTrue(forbidden not in self.html, f"Forbidden UI marker present: {forbidden}")
+        forbidden = "mobile-nav"
+        self.assertTrue(forbidden not in self.html, f"Forbidden UI marker present: {forbidden}")
 
     def test_model_errors_are_scoped_to_settings(self):
         markers = (
@@ -39,7 +41,7 @@ class UIContractTests(unittest.TestCase):
 
         for marker in markers:
             with self.subTest(marker=marker):
-                self.assertIn(marker, self.html)
+                self.assertTrue(marker in self.html, f"Missing UI marker: {marker}")
 
     def test_next_action_support_markers_are_present(self):
         markers = (
@@ -53,7 +55,7 @@ class UIContractTests(unittest.TestCase):
 
         for marker in markers:
             with self.subTest(marker=marker):
-                self.assertIn(marker, self.html)
+                self.assertTrue(marker in self.html, f"Missing UI marker: {marker}")
 
 
 if __name__ == "__main__":
