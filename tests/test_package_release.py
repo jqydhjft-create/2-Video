@@ -230,6 +230,14 @@ class PackageReleaseTests(unittest.TestCase):
             "scripts/NUL.py",
             "scripts/com1.py",
             "scripts/a.py:stream",
+            "scripts/a<.py",
+            "scripts/a>.py",
+            'scripts/a".py',
+            "scripts/a|.py",
+            "scripts/a?.py",
+            "scripts/a*.py",
+            "scripts/a\x01.py",
+            "scripts/a\x1f.py",
         )
         with tempfile.TemporaryDirectory() as tmp:
             for index, member in enumerate(invalid_members):
@@ -239,6 +247,10 @@ class PackageReleaseTests(unittest.TestCase):
 
                     with self.assertRaisesRegex(ValueError, "non-portable archive member"):
                         verify_archive(archive)
+
+    def test_member_validation_rejects_nul_character(self):
+        with self.assertRaisesRegex(ValueError, "non-portable archive member"):
+            package_release._validate_member("scripts/a\x00.py")
 
     def test_verify_rejects_unexpected_archive_members(self):
         unexpected_members = (
@@ -282,6 +294,50 @@ class PackageReleaseTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(ValueError, "release version mismatch"):
                     build_archive(root, Path(tmp) / "release.zip", "0.1.0")
+
+    def test_build_rejects_non_portable_versions_before_writing(self):
+        invalid_versions = (
+            "../../escaped",
+            "path/version",
+            r"path\version",
+            ".hidden",
+            "",
+            " ",
+            "bad\x01version",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self.write_files(root, REQUIRED_RUNTIME_FILES)
+            for index, version in enumerate(invalid_versions):
+                with self.subTest(version=repr(version)):
+                    destination = Path(tmp) / f"invalid-{index}.zip"
+                    with self.assertRaisesRegex(ValueError, "invalid release version"):
+                        build_archive(root, destination, version)
+                    self.assertFalse(destination.exists())
+                    self.assertEqual(list(destination.parent.glob(f".{destination.name}.*.tmp")), [])
+
+    def test_build_accepts_portable_versions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self.write_files(root, REQUIRED_RUNTIME_FILES)
+            for version in ("0.1.0", "v1_rc-1"):
+                with self.subTest(version=version):
+                    archive = build_archive(root, Path(tmp) / f"{version}.zip", version)
+                    self.assertEqual(verify_archive(archive)["version"], version)
+
+    def test_verify_rejects_non_portable_metadata_versions(self):
+        invalid_versions = ("../../escaped", "path/version", r"path\version", ".hidden", "", " ", "bad\x1f")
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, version in enumerate(invalid_versions):
+                with self.subTest(version=repr(version)):
+                    archive = Path(tmp) / f"metadata-version-{index}.zip"
+                    self.write_valid_archive(
+                        archive,
+                        metadata={"name": "2-video", "version": version},
+                    )
+
+                    with self.assertRaisesRegex(ValueError, "invalid release version"):
+                        verify_archive(archive)
 
     def test_build_preserves_destination_and_removes_temp_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -368,6 +424,38 @@ class PackageReleaseTests(unittest.TestCase):
 
                     self.assertEqual(raised.exception.code, 2)
                     self.assertIn("not allowed with --verify-only", stderr.getvalue())
+
+    def test_cli_rejects_non_portable_default_output_versions(self):
+        invalid_versions = ("../../escaped", "path/version", r"path\version", ".hidden", "", " ", "bad\x01")
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, version in enumerate(invalid_versions):
+                with self.subTest(version=repr(version)):
+                    root = Path(tmp) / f"repo-{index}"
+                    self.write_files(root, REQUIRED_RUNTIME_FILES)
+                    stderr = io.StringIO()
+                    with contextlib.redirect_stderr(stderr):
+                        with self.assertRaises(SystemExit) as raised:
+                            package_release.main(["--root", str(root), "--version", version])
+
+                    self.assertEqual(raised.exception.code, 1)
+                    self.assertIn("invalid release version", stderr.getvalue())
+                    self.assertFalse((root / "dist").exists())
+
+    def test_cli_allows_explicit_output_with_portable_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            output = Path(tmp) / "custom" / "release.zip"
+            self.write_files(root, REQUIRED_RUNTIME_FILES)
+            stdout = io.StringIO()
+
+            with contextlib.redirect_stdout(stdout):
+                result = package_release.main(
+                    ["--root", str(root), "--version", "v1_rc-1", "--output", str(output)]
+                )
+
+            self.assertEqual(result, 0)
+            self.assertTrue(output.is_file())
+            self.assertEqual(json.loads(stdout.getvalue())["version"], "v1_rc-1")
 
     def test_verify_rejects_missing_required_runtime_members(self):
         with tempfile.TemporaryDirectory() as tmp:

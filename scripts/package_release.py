@@ -57,6 +57,8 @@ EXCLUDED_PARTS = {
 
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".log"}
 DRIVE_PATH = re.compile(r"^[A-Za-z]:")
+VERSION_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+WINDOWS_FORBIDDEN_CHARACTERS = set('<>"|?*')
 WINDOWS_RESERVED_NAMES = {
     "CON",
     "PRN",
@@ -138,10 +140,18 @@ def _validate_member(name: str) -> None:
         component in {"", "."}
         or component.endswith((".", " "))
         or ":" in component
+        or any(character in WINDOWS_FORBIDDEN_CHARACTERS for character in component)
+        or any(ord(character) < 32 for character in component)
         or component.split(".", 1)[0].upper() in WINDOWS_RESERVED_NAMES
         for component in components
     ):
         raise ValueError(f"non-portable archive member: {name}")
+
+
+def _validate_version(version: object) -> str:
+    if not isinstance(version, str) or VERSION_TOKEN.fullmatch(version) is None:
+        raise ValueError("invalid release version")
+    return version
 
 
 def _validate_zip_info(info: zipfile.ZipInfo) -> None:
@@ -167,10 +177,9 @@ def _required_missing(names: set[str]) -> list[str]:
 
 def build_archive(root: Path, destination: Path, version: str) -> Path:
     """Build a compressed release archive and verify the result."""
+    version = _validate_version(version)
     root = Path(root).resolve()
     destination = Path(destination).absolute()
-    if not isinstance(version, str) or not version.strip():
-        raise ValueError("version must not be empty")
 
     files = [
         path
@@ -183,7 +192,7 @@ def build_archive(root: Path, destination: Path, version: str) -> Path:
         raise ValueError(f"source missing required files: {', '.join(missing)}")
 
     metadata = json.dumps(
-        {"name": "2-video", "version": version.strip()},
+        {"name": "2-video", "version": version},
         ensure_ascii=True,
         separators=(",", ":"),
         sort_keys=True,
@@ -213,9 +222,9 @@ def build_archive(root: Path, destination: Path, version: str) -> Path:
                 archive.writestr(_zip_info(name), data, compresslevel=9)
 
         report = verify_archive(temporary)
-        if report["version"] != version.strip():
+        if report["version"] != version:
             raise ValueError(
-                f"release version mismatch: expected {version.strip()}, got {report['version']}"
+                f"release version mismatch: expected {version}, got {report['version']}"
             )
         os.replace(temporary, destination)
     finally:
@@ -281,9 +290,7 @@ def verify_archive(path: Path) -> dict[str, object]:
         raise ValueError("malformed RELEASE.json")
     if metadata.get("name") != "2-video":
         raise ValueError("invalid RELEASE.json identity")
-    version = metadata.get("version")
-    if not isinstance(version, str) or not version.strip():
-        raise ValueError("RELEASE.json version must not be empty")
+    version = _validate_version(metadata.get("version"))
 
     return {"version": version, "file_count": len(names), "path": str(path)}
 
@@ -316,11 +323,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.verify_only:
             report = verify_archive(args.verify_only)
         else:
-            if not args.version:
+            if args.version is None:
                 parser.error("--version is required unless --verify-only is used")
+            version = _validate_version(args.version)
             root = (args.root or Path(__file__).resolve().parents[1]).resolve()
-            output = args.output or root / "dist" / f"2-video-v{args.version}.zip"
-            report = verify_archive(build_archive(root, output, args.version))
+            output = args.output or root / "dist" / f"2-video-v{version}.zip"
+            report = verify_archive(build_archive(root, output, version))
     except (OSError, ValueError, zipfile.BadZipFile) as exc:
         parser.exit(1, f"error: {exc}\n")
 
