@@ -1,7 +1,8 @@
 # Local environment and credentials
 .env
 .env.*
-!templates/env.example
+!.env.example
+!templates/.env.example
 *.pem
 *.key
 credentials.json
@@ -16,6 +17,13 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .coverage
+.venv/
+venv/
+env/
+.ruff_cache/
+.mypy_cache/
+.tox/
+.nox/
 
 # Local tooling and release output
 .superpowers/

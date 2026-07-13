@@ -12,8 +12,8 @@
     "video-generation",
     "short-drama"
   ],
-  "skills": "../integrations/codex/skills/",
-  "mcpServers": "../integrations/codex/mcp.json",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "Image2 Video Pipeline",
     "shortDescription": "Batch-generate image assets and Seedance videos.",
