@@ -4,6 +4,7 @@ import unittest
 import warnings
 import zipfile
 from pathlib import Path, PurePosixPath
+from unittest import mock
 
 from scripts.package_release import build_archive, release_files, verify_archive
 
@@ -26,6 +27,15 @@ class PackageReleaseTests(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(contents, encoding="utf-8")
 
+    def write_valid_archive(self, archive, extra_members=(), metadata=None):
+        release = metadata if metadata is not None else {"name": "2-video", "version": "0.1.0"}
+        with zipfile.ZipFile(archive, "w") as handle:
+            for name in REQUIRED_RUNTIME_FILES:
+                handle.writestr(name, "fixture")
+            for name in extra_members:
+                handle.writestr(name, "unexpected")
+            handle.writestr("RELEASE.json", json.dumps(release))
+
     def test_release_files_include_runtime_and_exclude_local_data(self):
         excluded = (
             ".env",
@@ -42,6 +52,8 @@ class PackageReleaseTests(unittest.TestCase):
             "dist/nightly/release.zip",
             ".pytest_cache/v/cache/nodeids",
             ".pytest_cache/unrelated/state.json",
+            "ui/ui-smoke.png",
+            "ui/generated-preview.webp",
         )
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -127,6 +139,49 @@ class PackageReleaseTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "duplicate archive member"):
                 verify_archive(archive)
+
+    def test_verify_rejects_unexpected_archive_members(self):
+        unexpected_members = (
+            "projects/private/storyboard.json",
+            "tests/test_release.py",
+            "config/secrets.json",
+            "ui/generated-smoke.png",
+            "scripts/runtime_errors.jsonl",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, member in enumerate(unexpected_members):
+                with self.subTest(member=member):
+                    archive = Path(tmp) / f"unexpected-{index}.zip"
+                    self.write_valid_archive(archive, (member,))
+
+                    with self.assertRaisesRegex(ValueError, "unexpected archive member"):
+                        verify_archive(archive)
+
+    def test_verify_rejects_wrong_or_missing_release_name(self):
+        invalid_metadata = (
+            {"name": "another-app", "version": "0.1.0"},
+            {"version": "0.1.0"},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, metadata in enumerate(invalid_metadata):
+                with self.subTest(metadata=metadata):
+                    archive = Path(tmp) / f"identity-{index}.zip"
+                    self.write_valid_archive(archive, metadata=metadata)
+
+                    with self.assertRaisesRegex(ValueError, "invalid RELEASE.json identity"):
+                        verify_archive(archive)
+
+    def test_build_rejects_verified_version_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self.write_files(root, REQUIRED_RUNTIME_FILES)
+
+            with mock.patch(
+                "scripts.package_release.verify_archive",
+                return_value={"version": "9.9.9"},
+            ):
+                with self.assertRaisesRegex(ValueError, "release version mismatch"):
+                    build_archive(root, Path(tmp) / "release.zip", "0.1.0")
 
     def test_verify_rejects_missing_required_runtime_members(self):
         with tempfile.TemporaryDirectory() as tmp:

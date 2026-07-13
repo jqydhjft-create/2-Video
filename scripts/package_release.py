@@ -8,7 +8,7 @@ import re
 import sys
 import zipfile
 from collections import Counter
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterator
 
 
@@ -30,15 +30,18 @@ ROOT_FILES = (
     ".mcp.json",
 )
 
-ROOT_DIRS = (
-    ".codex-plugin",
-    "config",
-    "integrations",
-    "scripts",
-    "skills",
-    "templates",
-    "ui",
-)
+ALLOWED_EXACT_MEMBERS = set(ROOT_FILES) | {
+    "config/app_config.json",
+    "ui/index.html",
+}
+
+ALLOWED_TREE_SUFFIXES = {
+    ".codex-plugin": {".json", ".md"},
+    "integrations": {".json", ".md", ".py"},
+    "scripts": {".ps1", ".py"},
+    "skills": {".json", ".md", ".py", ".txt", ".yaml", ".yml"},
+    "templates": {".example", ".json", ".md", ".txt"},
+}
 
 EXCLUDED_PARTS = {
     ".git",
@@ -48,31 +51,33 @@ EXCLUDED_PARTS = {
     "dist",
 }
 
-EXCLUDED_PATHS = {
-    "config/runtime_state.json",
-    "config/runtime_errors.jsonl",
-}
-
 EXCLUDED_SUFFIXES = {".pyc", ".pyo", ".log"}
 DRIVE_PATH = re.compile(r"^[A-Za-z]:")
 
 
-def _is_excluded(path: Path, root: Path) -> bool:
-    relative = path.relative_to(root)
-    if any(part in EXCLUDED_PARTS for part in relative.parts):
-        return True
-    if relative.as_posix() in EXCLUDED_PATHS:
-        return True
+def _is_allowed_member(name: str) -> bool:
+    path = PurePosixPath(name)
+    if any(part in EXCLUDED_PARTS for part in path.parts):
+        return False
     if path.suffix.lower() in EXCLUDED_SUFFIXES:
+        return False
+    if path.name == ".env" or path.name.startswith(".env."):
+        return False
+    if name in ALLOWED_EXACT_MEMBERS:
         return True
-    return path.name == ".env" or path.name.startswith(".env.")
+    return (
+        len(path.parts) > 1
+        and path.parts[0] in ALLOWED_TREE_SUFFIXES
+        and path.suffix.lower() in ALLOWED_TREE_SUFFIXES[path.parts[0]]
+    )
 
 
 def release_files(root: Path) -> Iterator[Path]:
     """Yield sorted files from the explicit release-source allowlist."""
     root = Path(root)
     candidates = [root / name for name in ROOT_FILES]
-    for directory_name in ROOT_DIRS:
+    candidates.extend(root / name for name in ("config/app_config.json", "ui/index.html"))
+    for directory_name in ALLOWED_TREE_SUFFIXES:
         directory = root / directory_name
         if directory.is_dir():
             candidates.extend(path for path in directory.rglob("*") if path.is_file())
@@ -80,7 +85,7 @@ def release_files(root: Path) -> Iterator[Path]:
     files = {
         path
         for path in candidates
-        if path.is_file() and not _is_excluded(path, root)
+        if path.is_file() and _is_allowed_member(path.relative_to(root).as_posix())
     }
     yield from sorted(files, key=lambda path: path.relative_to(root).as_posix())
 
@@ -141,7 +146,11 @@ def build_archive(root: Path, destination: Path, version: str) -> Path:
             else:
                 archive.writestr(name, source)
 
-    verify_archive(destination)
+    report = verify_archive(destination)
+    if report["version"] != version.strip():
+        raise ValueError(
+            f"release version mismatch: expected {version.strip()}, got {report['version']}"
+        )
     return destination
 
 
@@ -155,6 +164,13 @@ def verify_archive(path: Path) -> dict[str, object]:
             raise ValueError(f"duplicate archive member: {', '.join(duplicates)}")
         for name in names:
             _validate_member(name)
+        unexpected = sorted(
+            name
+            for name in names
+            if name != "RELEASE.json" and not _is_allowed_member(name)
+        )
+        if unexpected:
+            raise ValueError(f"unexpected archive member: {', '.join(unexpected)}")
 
         name_set = set(names)
         if "RELEASE.json" not in name_set:
@@ -170,6 +186,8 @@ def verify_archive(path: Path) -> dict[str, object]:
 
     if not isinstance(metadata, dict):
         raise ValueError("malformed RELEASE.json")
+    if metadata.get("name") != "2-video":
+        raise ValueError("invalid RELEASE.json identity")
     version = metadata.get("version")
     if not isinstance(version, str) or not version.strip():
         raise ValueError("RELEASE.json version must not be empty")
