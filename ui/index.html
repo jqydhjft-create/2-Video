@@ -681,7 +681,7 @@
   </main>
 
   <div id="settingsBackdrop" class="settings-backdrop" hidden></div>
-  <aside id="advancedSettings" class="settings-panel" hidden aria-labelledby="settingsTitle">
+  <aside id="advancedSettings" class="settings-panel" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="settings-head">
       <div><p class="eyebrow">RUNTIME CONFIG</p><h2 id="settingsTitle">高级设置</h2></div>
       <button id="closeSettings" aria-label="关闭高级设置">关闭</button>
@@ -698,7 +698,10 @@
       assetPromptsText: "",
       projects: [],
       jobs: [],
-      outputs: []
+      outputs: [],
+      pendingOperations: new Set(),
+      pollInFlight: false,
+      settingsOpener: null
     };
 
     const $ = (id) => document.getElementById(id);
@@ -706,15 +709,47 @@
     const setValue = (id, next) => { $(id).value = next ?? ""; };
     const setText = (id, next) => { $(id).textContent = next; };
 
-    async function withPending(button, task) {
-      if (button.disabled) return;
-      button.disabled = true;
-      button.setAttribute("aria-busy", "true");
+    function operationButtons(operationKey, trigger) {
+      const buttons = new Set(trigger ? [trigger] : []);
+      const [kind, detail] = operationKey.split(":");
+      const dedicated = {
+        create: "createProject",
+        "save-inputs": "saveInputs",
+        "settings-save": "saveAppConfig",
+        "models-refresh": "refreshModels"
+      }[operationKey];
+      if (dedicated) buttons.add($(dedicated));
+      if (kind === "run") buttons.add($({ full: "runFull", assets: "runAssets", videos: "runVideos" }[detail]));
+      if (kind === "resume") {
+        document.querySelectorAll(`[data-resume="${CSS.escape(detail)}"]`).forEach(button => buttons.add(button));
+      }
+      const nextAction = $("nextAction");
+      const nextKey = nextAction.dataset.action === "resume"
+        ? `resume:${nextAction.dataset.jobId}`
+        : (nextAction.dataset.action === "assets" || nextAction.dataset.action === "videos")
+          ? `run:${nextAction.dataset.action}`
+          : nextAction.dataset.action;
+      if (nextKey === operationKey) buttons.add(nextAction);
+      return [...buttons].filter(Boolean);
+    }
+
+    function setOperationButtons(operationKey, pending, trigger) {
+      operationButtons(operationKey, trigger).forEach(button => {
+        button.disabled = pending;
+        if (pending) button.setAttribute("aria-busy", "true");
+        else button.removeAttribute("aria-busy");
+      });
+    }
+
+    async function withPending(operationKey, button, task) {
+      if (state.pendingOperations.has(operationKey)) return;
+      state.pendingOperations.add(operationKey);
+      setOperationButtons(operationKey, true, button);
       try {
         return await task();
       } finally {
-        button.disabled = false;
-        button.removeAttribute("aria-busy");
+        state.pendingOperations.delete(operationKey);
+        setOperationButtons(operationKey, false, button);
       }
     }
 
@@ -748,11 +783,22 @@
       });
     }
 
+    function focusableSettingsControls() {
+      return [...$("advancedSettings").querySelectorAll('button, input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+        .filter(control => !control.disabled && control.offsetParent !== null);
+    }
+
     function setSettingsOpen(open) {
+      if (open && $("advancedSettings").hidden) state.settingsOpener = document.activeElement;
       $("advancedSettings").hidden = !open;
       $("settingsBackdrop").hidden = !open;
       $("openSettings").setAttribute("aria-expanded", String(open));
-      if (open) $("closeSettings").focus();
+      if (open) {
+        focusableSettingsControls()[0]?.focus();
+      } else {
+        state.settingsOpener?.focus();
+        state.settingsOpener = null;
+      }
     }
 
     async function api(path, options = {}) {
@@ -776,12 +822,15 @@
     }
 
     function refsFor(group) {
-      const refs = group.references || {};
+      const safeGroup = group && typeof group === "object" && !Array.isArray(group) ? group : {};
+      const refs = safeGroup.references && typeof safeGroup.references === "object" && !Array.isArray(safeGroup.references)
+        ? safeGroup.references
+        : {};
       return {
-        characters: refs.characters || [],
-        crowds: refs.crowds || [],
-        scenes: refs.scenes || [],
-        props: refs.props || []
+        characters: Array.isArray(refs.characters) ? refs.characters : [],
+        crowds: Array.isArray(refs.crowds) ? refs.crowds : [],
+        scenes: Array.isArray(refs.scenes) ? refs.scenes : [],
+        props: Array.isArray(refs.props) ? refs.props : []
       };
     }
 
@@ -849,9 +898,16 @@
       node.textContent = text;
     }
 
+    function normalizeProjectPath(path) {
+      return String(path || "").replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
+    }
+
     function deriveNextAction() {
       const activeProject = state.projects.find(project => project.path === value("projectPath"));
-      const retryable = state.jobs.find(job => ["failed", "interrupted"].includes(job.status));
+      const retryable = activeProject && state.jobs.find(job =>
+        ["failed", "interrupted"].includes(job.status)
+        && normalizeProjectPath(job.project) === normalizeProjectPath(activeProject.path)
+      );
       const groups = state.storyboard && Array.isArray(state.storyboard.groups) ? state.storyboard.groups : [];
       const outputCount = state.outputs.length;
 
@@ -879,6 +935,7 @@
       $("nextAction").dataset.marker = action.id;
       $("nextAction").dataset.jobId = action.jobId || "";
       setText("nextAction", action.label);
+      state.pendingOperations.forEach(operationKey => setOperationButtons(operationKey, true));
     }
 
     function currentRunPayload(mode = "full") {
@@ -1072,10 +1129,11 @@
       });
       list.querySelectorAll(".resume-job").forEach(button => {
         button.addEventListener("click", async () => {
-          await withPending(button, () => resumeJob(button.dataset.resume))
+          await withPending(`resume:${button.dataset.resume}`, button, () => resumeJob(button.dataset.resume))
             .catch(error => setStatus("runtimeStatus", error.message, "bad"));
         });
       });
+      state.pendingOperations.forEach(operationKey => setOperationButtons(operationKey, true));
 
       await loadJobLogs();
       renderOverview();
@@ -1111,13 +1169,15 @@
     }
 
     async function refreshModels() {
-      const query = new URLSearchParams({
-        base_url: value("baseUrl"),
-        api_key: value("apiKey"),
-        image_model: value("imageModel"),
-        video_model: value("videoModel")
+      const data = await api("/api/models", {
+        method: "POST",
+        body: JSON.stringify({
+          base_url: value("baseUrl"),
+          api_key: value("apiKey"),
+          image_model: value("imageModel"),
+          video_model: value("videoModel")
+        })
       });
-      const data = await api(`/api/models?${query.toString()}`, { headers: {} });
       $("modelCatalogOutput").value = JSON.stringify(data, null, 2);
       fillSelect("imageModel", data.image_models || []);
       fillSelect("videoModel", data.video_models || []);
@@ -1167,15 +1227,45 @@
 
     function renderStoryboard() {
       const container = $("storyBoard");
-      const groups = state.storyboard && Array.isArray(state.storyboard.groups) ? state.storyboard.groups : [];
+      const storyboardObject = state.storyboard && typeof state.storyboard === "object" && !Array.isArray(state.storyboard)
+        ? state.storyboard
+        : null;
+      let groups = storyboardObject && Array.isArray(storyboardObject.groups) ? storyboardObject.groups : [];
+      const sourceGroupCount = groups.length;
+      groups = groups.filter(group => group && typeof group === "object").filter(group => !Array.isArray(group));
+      const malformedGroup = groups.some(group => {
+        const refs = group.references;
+        const invalidRefs = refs != null && (
+          typeof refs !== "object"
+          || Array.isArray(refs)
+          || ["characters", "crowds", "scenes", "props"].some(key => refs[key] != null && !Array.isArray(refs[key]))
+        );
+        const invalidSegments = group.segments != null && (
+          !Array.isArray(group.segments)
+          || group.segments.some(segment => !segment || typeof segment !== "object" || Array.isArray(segment))
+        );
+        return invalidRefs || invalidSegments;
+      });
+      const invalidStructure = state.storyboard != null && (
+        !storyboardObject
+        || !Array.isArray(storyboardObject.groups)
+        || groups.length !== sourceGroupCount
+        || malformedGroup
+      );
       container.innerHTML = "";
       if (!groups.length) {
-        container.innerHTML = '<div class="muted">导入或加载项目后，这里会显示分镜卡片。</div>';
+        container.innerHTML = invalidStructure
+          ? '<div class="status bad">分镜结构无效：groups 必须是包含分镜对象的数组。</div>'
+          : '<div class="muted">导入或加载项目后，这里会显示分镜卡片。</div>';
+        if (invalidStructure) setStatus("inputStatus", "分镜结构无效，请检查 groups、references 与 segments。", "bad");
         return;
       }
       for (const group of groups) {
         const refs = refsFor(group);
         const assets = matchedAssets(group);
+        const segments = Array.isArray(group.segments)
+          ? group.segments.filter(segment => segment && typeof segment === "object" && !Array.isArray(segment))
+          : [];
         const card = document.createElement("div");
         card.className = "story-card";
         card.innerHTML = `
@@ -1192,15 +1282,20 @@
             ${(refs.props || []).map(item => `<span class="token">道具 · ${escapeHtml(item)}</span>`).join("")}
           </div>
           <p class="story-copy">${escapeHtml(group.camera_track || group.theme || "无 camera_track，可在 storyboard 中补充镜头运动信息。")}</p>
-          <p class="story-copy small">${escapeHtml((group.segments || []).slice(0, 2).map(item => item.action || item.dialogue || item.type || "").filter(Boolean).join(" / ") || "暂无段落摘要")}</p>
+          <p class="story-copy small">${escapeHtml(segments.slice(0, 2).map(item => item.action || item.dialogue || item.type || "").filter(Boolean).join(" / ") || "暂无段落摘要")}</p>
         `;
         container.appendChild(card);
       }
-      setStatus("inputStatus", `已解析 ${groups.length} 个分镜卡片，资产提示词 ${parseAssetPrompts(state.assetPromptsText).length} 条。`, "good");
+      if (invalidStructure) {
+        setStatus("inputStatus", `已跳过无效分镜结构，并解析 ${groups.length} 个有效分镜。`, "bad");
+      } else {
+        setStatus("inputStatus", `已解析 ${groups.length} 个分镜卡片，资产提示词 ${parseAssetPrompts(state.assetPromptsText).length} 条。`, "good");
+      }
     }
 
     async function loadProjectState() {
-      if (!value("projectPath")) {
+      const requestedProject = value("projectPath");
+      if (!requestedProject) {
         state.storyboard = null;
         state.assetPromptsText = "";
         setValue("storyboardText", "");
@@ -1209,8 +1304,9 @@
         renderOverview();
         return;
       }
-      const query = new URLSearchParams({ project: value("projectPath") });
+      const query = new URLSearchParams({ project: requestedProject });
       const data = await api(`/api/project-state?${query.toString()}`, { headers: {} });
+      if (value("projectPath") !== requestedProject) return;
       state.storyboard = data.storyboard || null;
       state.assetPromptsText = data.asset_prompts_text || "";
       setValue("storyboardText", state.storyboard ? JSON.stringify(state.storyboard, null, 2) : "");
@@ -1220,14 +1316,16 @@
     }
 
     async function loadOutputs() {
-      if (!value("projectPath")) {
+      const requestedProject = value("projectPath");
+      if (!requestedProject) {
         state.outputs = [];
         $("previewGrid").innerHTML = '<div class="status">选择项目后，这里会显示生成的图片与视频。</div>';
         renderOverview();
         return;
       }
-      const query = new URLSearchParams({ project: value("projectPath") });
+      const query = new URLSearchParams({ project: requestedProject });
       const data = await api(`/api/outputs?${query.toString()}`, { headers: {} });
+      if (value("projectPath") !== requestedProject) return;
       const grid = $("previewGrid");
       const items = [...(data.assets || []), ...(data.videos || [])];
       state.outputs = items;
@@ -1291,30 +1389,38 @@
       $("storyboardFile").addEventListener("change", async (event) => {
         const file = event.target.files[0];
         if (!file) return;
-        await importJsonFile(file);
+        try {
+          await importJsonFile(file);
+        } catch (error) {
+          setStatus("inputStatus", `无法导入 storyboard.json：${error.message}`, "bad");
+        }
       });
       $("assetPromptsFile").addEventListener("change", async (event) => {
         const file = event.target.files[0];
         if (!file) return;
-        await importTextFile(file);
+        try {
+          await importTextFile(file);
+        } catch (error) {
+          setStatus("inputStatus", `无法导入 asset_prompts.md：${error.message}`, "bad");
+        }
       });
     }
 
     function bindEvents() {
-      $("createProject").onclick = event => withPending(event.currentTarget, createProject)
+      $("createProject").onclick = event => withPending("create", event.currentTarget, createProject)
         .catch(error => setStatus("inputStatus", error.message, "bad"));
-      $("saveInputs").onclick = event => withPending(event.currentTarget, saveInputs)
+      $("saveInputs").onclick = event => withPending("save-inputs", event.currentTarget, saveInputs)
         .catch(error => setStatus("inputStatus", error.message, "bad"));
       $("refreshProjects").onclick = () => loadProjects().catch(error => setStatus("inputStatus", error.message, "bad"));
-      $("runFull").onclick = event => withPending(event.currentTarget, () => startRun("full"))
+      $("runFull").onclick = event => withPending("run:full", event.currentTarget, () => startRun("full"))
         .catch(error => setStatus("runtimeStatus", error.message, "bad"));
-      $("runAssets").onclick = event => withPending(event.currentTarget, () => startRun("assets"))
+      $("runAssets").onclick = event => withPending("run:assets", event.currentTarget, () => startRun("assets"))
         .catch(error => setStatus("runtimeStatus", error.message, "bad"));
-      $("runVideos").onclick = event => withPending(event.currentTarget, () => startRun("videos"))
+      $("runVideos").onclick = event => withPending("run:videos", event.currentTarget, () => startRun("videos"))
         .catch(error => setStatus("runtimeStatus", error.message, "bad"));
-      $("saveAppConfig").onclick = event => withPending(event.currentTarget, saveAppConfig)
+      $("saveAppConfig").onclick = event => withPending("settings-save", event.currentTarget, saveAppConfig)
         .catch(error => setStatus("settingsStatus", error.message, "bad"));
-      $("refreshModels").onclick = event => withPending(event.currentTarget, refreshModels)
+      $("refreshModels").onclick = event => withPending("models-refresh", event.currentTarget, refreshModels)
         .catch(error => setStatus("settingsStatus", error.message, "bad"));
       $("refreshRuntime").onclick = () => refreshRuntime().catch(error => setStatus("runtimeStatus", error.message, "bad"));
       for (const id of ["projectsList", "projectSwitcher"]) {
@@ -1328,25 +1434,49 @@
       $("closeSettings").onclick = () => setSettingsOpen(false);
       $("settingsBackdrop").onclick = () => setSettingsOpen(false);
       document.addEventListener("keydown", event => {
-        if (event.key === "Escape" && !$("advancedSettings").hidden) setSettingsOpen(false);
+        if ($("advancedSettings").hidden) return;
+        if (event.key === "Escape") {
+          setSettingsOpen(false);
+          return;
+        }
+        if (event.key === "Tab") {
+          const controls = focusableSettingsControls();
+          if (!controls.length) return;
+          const first = controls[0];
+          const last = controls[controls.length - 1];
+          if (event.shiftKey && (document.activeElement === first || !$("advancedSettings").contains(document.activeElement))) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && (document.activeElement === last || !$("advancedSettings").contains(document.activeElement))) {
+            event.preventDefault();
+            first.focus();
+          }
+        }
       });
-      $("nextAction").onclick = event => withPending(event.currentTarget, async () => {
+      $("nextAction").onclick = event => {
         const button = event.currentTarget;
+        if (button.dataset.action === "inputs" || button.dataset.action === "outputs") {
+          selectWorkspace(button.dataset.action);
+          return;
+        }
+        const operationKey = button.dataset.action === "resume"
+          ? `resume:${button.dataset.jobId}`
+          : button.dataset.action === "assets" || button.dataset.action === "videos"
+            ? `run:${button.dataset.action}`
+            : button.dataset.action;
+        return withPending(operationKey, button, async () => {
         if (button.dataset.action === "create") {
           selectWorkspace("inputs");
           await createProject();
-        } else if (button.dataset.action === "inputs") {
-          selectWorkspace("inputs");
         } else if (button.dataset.action === "assets") {
           await startRun("assets");
         } else if (button.dataset.action === "resume") {
           await resumeJob(button.dataset.jobId);
         } else if (button.dataset.action === "videos") {
           await startRun("videos");
-        } else if (button.dataset.action === "outputs") {
-          selectWorkspace("outputs");
         }
-      }).catch(error => setStatus("runtimeStatus", error.message, "bad"));
+        }).catch(error => setStatus("runtimeStatus", error.message, "bad"));
+      };
       $("storyboardText").addEventListener("input", () => {
         try {
           state.storyboard = value("storyboardText") ? JSON.parse(value("storyboardText")) : null;
@@ -1365,9 +1495,15 @@
 
     async function tick() {
       if (!state.serverOnline) return;
-      await refreshRuntime().catch(() => {});
-      await refreshJobs().catch(() => {});
-      await loadOutputs().catch(() => {});
+      if (state.pollInFlight) return;
+      state.pollInFlight = true;
+      try {
+        await refreshRuntime().catch(() => {});
+        await refreshJobs().catch(() => {});
+        await loadOutputs().catch(() => {});
+      } finally {
+        state.pollInFlight = false;
+      }
     }
 
     async function init() {
