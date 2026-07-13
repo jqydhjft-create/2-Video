@@ -540,6 +540,21 @@ def model_catalog_request(data: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def model_catalog_query(query: dict[str, list[str]]) -> dict[str, Any]:
+    if "api_key" in query:
+        raise ValueError("API key is not accepted in GET /api/models; use POST")
+
+    def query_value(name: str) -> str:
+        values = query.get(name) or [""]
+        return str(values[0] or "")
+
+    return fetch_model_catalog(
+        query_value("base_url"),
+        "",
+        model_hints=[query_value("image_model"), query_value("video_model")],
+    )
+
+
 def commands_for_mode(project: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
     mode = str(data.get("mode") or "full")
     resolution = str(data.get("resolution") or "480p")
@@ -980,16 +995,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 return
             if parsed.path == "/api/models":
-                self.send_json(
-                    model_catalog_request(
-                        {
-                            "base_url": query.get("base_url", [""])[0],
-                            "api_key": query.get("api_key", [""])[0],
-                            "image_model": query.get("image_model", [""])[0],
-                            "video_model": query.get("video_model", [""])[0],
-                        }
-                    )
-                )
+                self.send_json(model_catalog_query(query))
                 return
             if parsed.path == "/api/jobs":
                 with RUNTIME_LOCK:
@@ -1027,6 +1033,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.serve_file(path)
                 return
             self.send_error_json(404, "not found")
+        except ValueError as exc:
+            self.send_error_json(400, str(exc))
         except Exception as exc:
             self.send_error_json(500, str(exc))
 

@@ -70,6 +70,47 @@ class LocalServerTests(unittest.TestCase):
             [("https://models.example/v1", "session-secret", ["image-hint", "video-hint"])],
         )
 
+    def test_model_catalog_query_rejects_api_key_without_fetching(self):
+        self.assertTrue(hasattr(local_server, "model_catalog_query"), "model_catalog_query helper is missing")
+        calls = []
+        original_fetch = local_server.fetch_model_catalog
+        local_server.fetch_model_catalog = lambda *args, **kwargs: calls.append((args, kwargs))
+        try:
+            with self.assertRaisesRegex(ValueError, "API key"):
+                local_server.model_catalog_query(
+                    {
+                        "base_url": ["https://models.example/v1"],
+                        "api_key": ["must-not-reach-fetch"],
+                        "image_model": ["image-hint"],
+                        "video_model": ["video-hint"],
+                    }
+                )
+        finally:
+            local_server.fetch_model_catalog = original_fetch
+
+        self.assertEqual(calls, [])
+
+    def test_model_catalog_query_forwards_public_hints_with_empty_key(self):
+        self.assertTrue(hasattr(local_server, "model_catalog_query"), "model_catalog_query helper is missing")
+        calls = []
+        original_fetch = local_server.fetch_model_catalog
+        local_server.fetch_model_catalog = lambda base_url, api_key="", model_hints=None: calls.append(
+            (base_url, api_key, model_hints)
+        ) or {"ok": True}
+        try:
+            result = local_server.model_catalog_query(
+                {
+                    "base_url": ["https://models.example/v1"],
+                    "image_model": ["image-hint"],
+                    "video_model": ["video-hint"],
+                }
+            )
+        finally:
+            local_server.fetch_model_catalog = original_fetch
+
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(calls, [("https://models.example/v1", "", ["image-hint", "video-hint"])])
+
     def test_classify_model_separates_image_and_video(self):
         self.assertEqual(local_server.classify_model("gpt-image-2"), "image")
         self.assertEqual(local_server.classify_model("doubao-seedance-2.0"), "video")

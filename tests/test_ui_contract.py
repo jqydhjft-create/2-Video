@@ -137,6 +137,60 @@ class UIContractTests(unittest.TestCase):
         missing = [marker for marker in markers if marker not in self.html]
         self.assertFalse(missing, f"Missing storyboard normalization markers: {missing}")
 
+    def test_pending_cleanup_uses_the_original_control_snapshot(self):
+        source = self.function_source("async function withPending", "function initDesktopLayout")
+        markers = (
+            "const pendingButtons = operationButtons(operationKey, button)",
+            "setButtonsPending(pendingButtons, true)",
+            "setButtonsPending(pendingButtons, false)",
+        )
+        missing = [marker for marker in markers if marker not in source]
+        self.assertFalse(missing, f"Missing pending snapshot markers: {missing}")
+        self.assertNotIn(
+            "setOperationButtons(operationKey, false",
+            source,
+            "Pending cleanup must not rediscover controls from mutable UI state",
+        )
+
+    def test_project_and_output_requests_use_monotonic_generations(self):
+        contracts = (
+            (
+                "async function loadProjectState()",
+                "async function loadOutputs()",
+                "projectStateRequestGeneration: 0",
+                "++state.projectStateRequestGeneration",
+                "requestGeneration !== state.projectStateRequestGeneration",
+            ),
+            (
+                "async function loadOutputs()",
+                "async function detectServer()",
+                "outputRequestGeneration: 0",
+                "++state.outputRequestGeneration",
+                "requestGeneration !== state.outputRequestGeneration",
+            ),
+        )
+        for start, end, state_marker, increment_marker, guard_marker in contracts:
+            source = self.function_source(start, end)
+            missing = [
+                marker
+                for marker in (state_marker, increment_marker, guard_marker)
+                if marker not in (self.html if marker == state_marker else source)
+            ]
+            with self.subTest(function=start):
+                self.assertFalse(missing, f"Missing request generation markers: {missing}")
+
+    def test_job_logs_use_job_id_and_monotonic_generation_guard(self):
+        source = self.function_source("async function loadJobLogs()", "async function refreshRuntime()")
+        markers = (
+            "jobLogRequestGeneration: 0",
+            "const requestedJobId = state.activeJobId",
+            "++state.jobLogRequestGeneration",
+            "requestGeneration !== state.jobLogRequestGeneration",
+            "state.activeJobId !== requestedJobId",
+        )
+        missing = [marker for marker in markers if marker not in self.html]
+        self.assertFalse(missing, f"Missing job log ownership markers: {missing}")
+
 
 if __name__ == "__main__":
     unittest.main()

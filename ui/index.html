@@ -701,7 +701,10 @@
       outputs: [],
       pendingOperations: new Set(),
       pollInFlight: false,
-      settingsOpener: null
+      settingsOpener: null,
+      projectStateRequestGeneration: 0,
+      outputRequestGeneration: 0,
+      jobLogRequestGeneration: 0
     };
 
     const $ = (id) => document.getElementById(id);
@@ -733,23 +736,28 @@
       return [...buttons].filter(Boolean);
     }
 
-    function setOperationButtons(operationKey, pending, trigger) {
-      operationButtons(operationKey, trigger).forEach(button => {
+    function setButtonsPending(buttons, pending) {
+      buttons.forEach(button => {
         button.disabled = pending;
         if (pending) button.setAttribute("aria-busy", "true");
         else button.removeAttribute("aria-busy");
       });
     }
 
+    function setOperationButtons(operationKey, pending, trigger) {
+      setButtonsPending(operationButtons(operationKey, trigger), pending);
+    }
+
     async function withPending(operationKey, button, task) {
       if (state.pendingOperations.has(operationKey)) return;
+      const pendingButtons = operationButtons(operationKey, button);
       state.pendingOperations.add(operationKey);
-      setOperationButtons(operationKey, true, button);
+      setButtonsPending(pendingButtons, true);
       try {
         return await task();
       } finally {
         state.pendingOperations.delete(operationKey);
-        setOperationButtons(operationKey, false, button);
+        setButtonsPending(pendingButtons, false);
       }
     }
 
@@ -1140,8 +1148,12 @@
     }
 
     async function loadJobLogs() {
-      if (!state.activeJobId) return;
-      const job = await api(`/api/jobs/${encodeURIComponent(state.activeJobId)}`);
+      const requestGeneration = ++state.jobLogRequestGeneration;
+      const requestedJobId = state.activeJobId;
+      if (!requestedJobId) return;
+      const job = await api(`/api/jobs/${encodeURIComponent(requestedJobId)}`);
+      if (requestGeneration !== state.jobLogRequestGeneration) return;
+      if (state.activeJobId !== requestedJobId) return;
       $("jobLogs").textContent = (job.logs || []).join("\n") || "暂无日志";
       $("jobLogs").scrollTop = $("jobLogs").scrollHeight;
     }
@@ -1294,6 +1306,7 @@
     }
 
     async function loadProjectState() {
+      const requestGeneration = ++state.projectStateRequestGeneration;
       const requestedProject = value("projectPath");
       if (!requestedProject) {
         state.storyboard = null;
@@ -1306,6 +1319,7 @@
       }
       const query = new URLSearchParams({ project: requestedProject });
       const data = await api(`/api/project-state?${query.toString()}`, { headers: {} });
+      if (requestGeneration !== state.projectStateRequestGeneration) return;
       if (value("projectPath") !== requestedProject) return;
       state.storyboard = data.storyboard || null;
       state.assetPromptsText = data.asset_prompts_text || "";
@@ -1316,6 +1330,7 @@
     }
 
     async function loadOutputs() {
+      const requestGeneration = ++state.outputRequestGeneration;
       const requestedProject = value("projectPath");
       if (!requestedProject) {
         state.outputs = [];
@@ -1325,6 +1340,7 @@
       }
       const query = new URLSearchParams({ project: requestedProject });
       const data = await api(`/api/outputs?${query.toString()}`, { headers: {} });
+      if (requestGeneration !== state.outputRequestGeneration) return;
       if (value("projectPath") !== requestedProject) return;
       const grid = $("previewGrid");
       const items = [...(data.assets || []), ...(data.videos || [])];
