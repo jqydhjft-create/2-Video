@@ -1,0 +1,40 @@
+# Local environment and credentials
+.env
+.env.*
+!templates/env.example
+*.pem
+*.key
+credentials.json
+client_secret*.json
+service-account*.json
+service_account*.json
+secrets.json
+token.json
+
+# Python caches and coverage
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# Local tooling and release output
+.superpowers/
+.worktrees/
+dist/
+
+# Runtime and generated project data
+config/runtime_state.json
+config/runtime_errors.jsonl
+projects/
+examples/*/output/
+ui/ui-smoke*.png
+
+# Logs, operating systems, and editors
+*.log
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

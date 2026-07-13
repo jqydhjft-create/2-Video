@@ -103,6 +103,9 @@ python -m unittest discover -s tests
 
 ## Package
 
+Source releases are published from
+[https://github.com/jqydhjft-create/2-Video](https://github.com/jqydhjft-create/2-Video).
+
 Build the versioned source release:
 
 ```powershell
@@ -111,7 +114,8 @@ python scripts\package_release.py --version 0.1.0
 
 The builder writes and structurally verifies a temporary archive in `dist/`, then
 atomically replaces any previous archive at the destination only after verification
-succeeds.
+succeeds. The generated release ZIP remains ignored and is attached to GitHub
+Releases; it is not committed to the repository.
 
 Structurally verify an existing archive without rebuilding or extracting it:
 
