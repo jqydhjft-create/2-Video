@@ -118,6 +118,27 @@ class UIContractTests(unittest.TestCase):
         self.assertNotIn('id="modelCatalogOutput"', self.html)
         self.assertNotIn("async function refreshModels()", self.html)
 
+    def test_runtime_gate_and_video_resolution_controls_are_removed(self):
+        forbidden = (
+            'id="videoResolution"',
+            'id="maxCpuJobs"',
+            'id="maxAssetJobs"',
+            'id="maxVideoJobs"',
+            'id="gateSummary"',
+            "视频分辨率",
+            "CPU 闸门",
+            "资产闸门",
+            "视频闸门",
+            'value("videoResolution")',
+            'value("maxCpuJobs")',
+            'value("maxAssetJobs")',
+            'value("maxVideoJobs")',
+        )
+
+        for marker in forbidden:
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, self.html)
+
     def test_paid_operations_and_polling_use_shared_guards(self):
         markers = (
             "pendingOperations: new Set()",

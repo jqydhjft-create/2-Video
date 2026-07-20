@@ -496,28 +496,11 @@
               <option value="doubao-seedance-2.0">doubao-seedance-2.0</option>
             </select>
           </label>
-          <label>视频分辨率
-            <select id="videoResolution">
-              <option>480p</option>
-              <option>720p</option>
-              <option>1080p</option>
-              <option>4k</option>
-            </select>
-          </label>
           <label>图像并发
             <input id="assetConcurrency" type="number" min="1" max="16" value="4">
           </label>
           <label>视频并发
             <input id="videoConcurrency" type="number" min="1" max="16" value="2">
-          </label>
-          <label>CPU 闸门
-            <input id="maxCpuJobs" type="number" min="1" max="8" value="1">
-          </label>
-          <label>资产闸门
-            <input id="maxAssetJobs" type="number" min="1" max="8" value="1">
-          </label>
-          <label>视频闸门
-            <input id="maxVideoJobs" type="number" min="1" max="8" value="1">
           </label>
         </div>
         <div class="actions" style="margin-top:12px;">
@@ -558,7 +541,6 @@
         <div class="progress-wrap"><div class="progress-bar"><div id="globalProgressBar"></div></div></div>
         <div class="overview-status">
           <div class="status" id="runtimeStatus">正在连接本地服务。</div>
-          <p class="muted" id="gateSummary">闸门信息加载中。</p>
           <button id="refreshRuntime">刷新状态</button>
         </div>
       </section>
@@ -622,6 +604,7 @@
       projects: [],
       jobs: [],
       outputs: [],
+      appConfig: {},
       pendingOperations: new Set(),
       pollInFlight: false,
       settingsOpener: null,
@@ -804,7 +787,6 @@
         api_key: value("apiKey"),
         image_model: value("imageModel"),
         video_model: value("videoModel"),
-        resolution: value("videoResolution"),
         asset_concurrency: Number(value("assetConcurrency") || 4),
         video_concurrency: Number(value("videoConcurrency") || 2),
         copy_inputs: false,
@@ -819,7 +801,7 @@
             seedance: value("videoModel")
           },
           defaults: {
-            resolution: value("videoResolution"),
+            resolution: state.appConfig?.pipeline?.defaults?.resolution || "480p",
             asset_concurrency: Number(value("assetConcurrency") || 4),
             video_concurrency: Number(value("videoConcurrency") || 2)
           }
@@ -830,10 +812,10 @@
     function appConfigPayload() {
       return {
         pipeline: currentRunPayload().config,
-        runtime: {
-          max_cpu_jobs: Number(value("maxCpuJobs") || 1),
-          max_asset_jobs: Number(value("maxAssetJobs") || 1),
-          max_video_jobs: Number(value("maxVideoJobs") || 1)
+        runtime: state.appConfig?.runtime || {
+          max_cpu_jobs: 1,
+          max_asset_jobs: 1,
+          max_video_jobs: 1
         },
         projects: {
           default_name: value("projectName") || "active_project"
@@ -1013,12 +995,6 @@
         `队列 ${counts.queued || 0}，运行中 ${counts.running || 0}，成功 ${counts.succeeded || 0}，失败 ${counts.failed || 0}，中断 ${counts.interrupted || 0}。`,
         counts.failed || counts.interrupted ? "bad" : (counts.running ? "good" : "warn")
       );
-      const gateSizes = data.gates?.sizes || {};
-      const gateActive = data.gates?.active || {};
-      setText(
-        "gateSummary",
-        `CPU ${gateActive.cpu || 0}/${gateSizes.cpu || 0} · 资产 ${gateActive.asset || 0}/${gateSizes.asset || 0} · 视频 ${gateActive.video || 0}/${gateSizes.video || 0}`
-      );
       setText("configRevision", `rev ${data.config?.revision || 0}`);
       renderOverview();
     }
@@ -1040,15 +1016,12 @@
     async function loadAppConfig() {
       const data = await api("/api/app-config");
       const config = data.config || {};
+      state.appConfig = config;
       setText("configRevision", `rev ${data.revision || 0}`);
       setValue("projectName", config.projects?.default_name || "active_project");
       setValue("baseUrl", config.pipeline?.api?.image2_base_url || "https://api.apimart.ai/v1");
-      setValue("videoResolution", config.pipeline?.defaults?.resolution || "480p");
       setValue("assetConcurrency", config.pipeline?.defaults?.asset_concurrency || 4);
       setValue("videoConcurrency", config.pipeline?.defaults?.video_concurrency || 2);
-      setValue("maxCpuJobs", config.runtime?.max_cpu_jobs || 1);
-      setValue("maxAssetJobs", config.runtime?.max_asset_jobs || 1);
-      setValue("maxVideoJobs", config.runtime?.max_video_jobs || 1);
       fillSelect("imageModel", [config.pipeline?.models?.image2 || "gpt-image-2"]);
       fillSelect("videoModel", [config.pipeline?.models?.seedance || "doubao-seedance-2.0"]);
     }
@@ -1058,6 +1031,7 @@
         method: "POST",
         body: JSON.stringify({ config: appConfigPayload() })
       });
+      state.appConfig = data.config || state.appConfig;
       setText("configRevision", `rev ${data.revision || 0}`);
       setStatus("settingsStatus", "模型与运行时配置已热更新，后续任务会直接使用新配置。", "good");
       await refreshRuntime();
