@@ -262,6 +262,25 @@ def asset_urls_for_group(asset_manifest: dict[str, Any], group: dict[str, Any]) 
     return list(dict.fromkeys(urls))
 
 
+def task_file_for_run(paths: dict[str, Path], kind: str) -> Path:
+    if kind == "asset":
+        work_path = paths["asset_tasks"]
+        input_path = paths["input_asset_tasks"]
+        label = "image"
+    else:
+        work_path = paths["video_tasks"]
+        input_path = paths["input_video_tasks"]
+        label = "video"
+    if work_path.exists():
+        return work_path
+    if input_path.exists():
+        tasks = read_json(input_path)
+        write_json(work_path, tasks)
+        print(f"copied {input_path} to {work_path}")
+        return work_path
+    die(f"missing {work_path.name}; import and save {label} task JSON before generating {label}s")
+
+
 def task_signature(task: dict[str, Any], model: str, defaults: dict[str, Any]) -> str:
     payload = {
         "model": task.get("model") or model,
@@ -541,6 +560,7 @@ def run_batch(args: argparse.Namespace, kind: str) -> None:
         get_path = cfg["api"].get("seedance_get_path") or cfg["api"].get("get_path")
         async_task = True
 
+    tasks_path = task_file_for_run(paths, kind)
     tasks = read_json(tasks_path)
     if kind == "video":
         asset_manifest = read_json(paths["asset_manifest"], default={})

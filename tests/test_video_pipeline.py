@@ -228,6 +228,30 @@ class VideoPipelineTests(unittest.TestCase):
             ],
         )
 
+    def test_task_file_for_run_copies_video_tasks_from_input(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "episode_lab"
+            paths = video_pipeline.project_paths(project)
+            video_pipeline.write_json(paths["input_video_tasks"], [{"id": "group_001", "prompt": "motion"}])
+
+            task_path = video_pipeline.task_file_for_run(paths, "video")
+            copied = json.loads(paths["video_tasks"].read_text(encoding="utf-8"))
+
+        self.assertEqual(task_path, paths["video_tasks"])
+        self.assertEqual(copied, [{"id": "group_001", "prompt": "motion"}])
+
+    def test_task_file_for_run_reports_missing_video_tasks_without_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "episode_lab"
+            paths = video_pipeline.project_paths(project)
+
+            with contextlib.redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit):
+                    video_pipeline.task_file_for_run(paths, "video")
+
+        self.assertIn("missing video_tasks.json", stderr.getvalue())
+        self.assertIn("import and save video task JSON", stderr.getvalue())
+
     def test_missing_video_asset_id_fails_before_paid_request(self):
         with self.assertRaises(SystemExit):
             video_pipeline.resolve_video_asset_references(

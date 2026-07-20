@@ -237,7 +237,7 @@ def save_input_texts(project: Path, data: dict[str, Any]) -> dict[str, str]:
         tasks = parse_task_array(str(data.get("asset_tasks_text") or ""), "asset_tasks_text")
         target = paths["asset_tasks"]
         target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
-        input_target = input_dir / "asset_tasks.json"
+        input_target = paths["input_asset_tasks"]
         input_target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
         saved["asset_tasks.json"] = str(target)
         saved["input/asset_tasks.json"] = str(input_target)
@@ -245,7 +245,7 @@ def save_input_texts(project: Path, data: dict[str, Any]) -> dict[str, str]:
         tasks = parse_task_array(str(data.get("video_tasks_text") or ""), "video_tasks_text")
         target = paths["video_tasks"]
         target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
-        input_target = input_dir / "video_tasks.json"
+        input_target = paths["input_video_tasks"]
         input_target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
         saved["video_tasks.json"] = str(target)
         saved["input/video_tasks.json"] = str(input_target)
@@ -756,13 +756,15 @@ def list_outputs(project: Path) -> dict[str, Any]:
 
 def server_storyboard_view(project: Path) -> dict[str, Any]:
     paths = project_paths(project)
-    asset_tasks = read_json(paths["asset_tasks"], default=[]) if paths["asset_tasks"].exists() else []
-    video_tasks = read_json(paths["video_tasks"], default=[]) if paths["video_tasks"].exists() else []
+    asset_tasks_path = paths["asset_tasks"] if paths["asset_tasks"].exists() else paths["input_asset_tasks"]
+    video_tasks_path = paths["video_tasks"] if paths["video_tasks"].exists() else paths["input_video_tasks"]
+    asset_tasks = read_json(asset_tasks_path, default=[]) if asset_tasks_path.exists() else []
+    video_tasks = read_json(video_tasks_path, default=[]) if video_tasks_path.exists() else []
     return {
         "asset_tasks": len(asset_tasks) if isinstance(asset_tasks, list) else 0,
         "video_tasks": len(video_tasks) if isinstance(video_tasks, list) else 0,
-        "asset_tasks_exists": paths["asset_tasks"].exists(),
-        "video_tasks_exists": paths["video_tasks"].exists(),
+        "asset_tasks_exists": paths["asset_tasks"].exists() or paths["input_asset_tasks"].exists(),
+        "video_tasks_exists": paths["video_tasks"].exists() or paths["input_video_tasks"].exists(),
     }
 
 

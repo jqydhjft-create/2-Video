@@ -222,6 +222,14 @@ class UIContractTests(unittest.TestCase):
         missing = [marker for marker in markers if marker not in self.html]
         self.assertFalse(missing, f"Missing task source file preservation markers: {missing}")
 
+    def test_run_buttons_require_imported_task_files_before_queueing(self):
+        source = self.function_source("async function startRun(mode)", "async function resumeJob(jobId)")
+
+        self.assertIn('mode === "assets" && !state.assetTaskCount && !value("assetTasksText")', source)
+        self.assertIn('mode === "videos" && !state.videoTaskCount && !value("videoTasksText")', source)
+        self.assertIn("请先导入并保存图片任务 JSON", source)
+        self.assertIn("请先检查图片输出，然后导入并保存视频任务 JSON", source)
+
     def test_settings_drawer_is_modal_and_manages_focus(self):
         markers = (
             'role="dialog"',

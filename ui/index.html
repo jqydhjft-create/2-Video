@@ -912,6 +912,16 @@
         setStatus("inputStatus", "请先创建或选择项目路径。", "bad");
         return;
       }
+      if (mode === "assets" && !state.assetTaskCount && !value("assetTasksText")) {
+        selectWorkspace("inputs");
+        setStatus("inputStatus", "请先导入并保存图片任务 JSON。", "bad");
+        return;
+      }
+      if (mode === "videos" && !state.videoTaskCount && !value("videoTasksText")) {
+        selectWorkspace("inputs");
+        setStatus("inputStatus", "请先检查图片输出，然后导入并保存视频任务 JSON。", "bad");
+        return;
+      }
       await saveInputs();
       const data = await api("/api/run", {
         method: "POST",

@@ -55,6 +55,8 @@ def project_paths(project: Path) -> dict[str, Path]:
         "config": project / "config" / "config.json",
         "storyboard": project / "input" / "storyboard.json",
         "asset_prompts": project / "input" / "asset_prompts.md",
+        "input_asset_tasks": project / "input" / "asset_tasks.json",
+        "input_video_tasks": project / "input" / "video_tasks.json",
         "asset_tasks": project / "work" / "asset_tasks.json",
         "asset_manifest": project / "work" / "asset_manifest.json",
         "video_tasks": project / "work" / "video_tasks.json",

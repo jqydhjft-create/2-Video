@@ -194,6 +194,21 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(archived_text, json.dumps({"video_tasks": [{"id": "group_001", "prompt": "motion"}]}))
         self.assertEqual(saved["input/skill-video-output.json"], str(archived))
 
+    def test_project_state_counts_input_task_files_when_work_files_are_missing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "episode_lab"
+            paths = local_server.project_paths(project)
+            paths["input_asset_tasks"].parent.mkdir(parents=True)
+            paths["input_asset_tasks"].write_text(json.dumps([{"id": "asset_001", "prompt": "portrait"}]), encoding="utf-8")
+            paths["input_video_tasks"].write_text(json.dumps([{"id": "group_001", "prompt": "motion"}]), encoding="utf-8")
+
+            state = local_server.server_storyboard_view(project)
+
+        self.assertEqual(state["asset_tasks"], 1)
+        self.assertEqual(state["video_tasks"], 1)
+        self.assertTrue(state["asset_tasks_exists"])
+        self.assertTrue(state["video_tasks_exists"])
+
     def test_save_input_texts_rejects_malformed_task_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp) / "episode_lab"
