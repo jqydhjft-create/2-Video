@@ -90,6 +90,24 @@ class UIContractTests(unittest.TestCase):
             with self.subTest(forbidden=marker):
                 self.assertNotIn(marker, self.html)
 
+    def test_storyboard_prompt_ui_code_is_removed(self):
+        forbidden = (
+            "function parseAssetPrompts",
+            "function storyboardGroups",
+            "function renderStoryboard",
+            "storyBoard",
+            "refsFor(",
+            "matchedAssets(",
+            "state.storyboard",
+            "state.assetPromptsText",
+            "legacy storyboard",
+            "asset prompts",
+        )
+
+        for marker in forbidden:
+            with self.subTest(marker=marker):
+                self.assertNotIn(marker, self.html)
+
     def function_source(self, start, end):
         start_index = self.html.index(start)
         end_index = self.html.index(end, start_index)

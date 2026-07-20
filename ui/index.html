@@ -242,14 +242,12 @@
     }
 
     .job-list,
-    .board,
     .gallery {
       display: grid;
       gap: 10px;
     }
 
     .job-card,
-    .story-card,
     .thumb {
       border: 1px solid rgba(217, 210, 195, 0.9);
       border-radius: 16px;
@@ -261,8 +259,7 @@
       padding: 12px;
     }
 
-    .job-top,
-    .story-top {
+    .job-top {
       display: flex;
       justify-content: space-between;
       gap: 12px;
@@ -300,53 +297,6 @@
       gap: 8px;
       font-size: 12px;
       color: var(--muted);
-    }
-
-    .story-card {
-      padding: 14px;
-      position: relative;
-      min-height: 188px;
-      background:
-        linear-gradient(180deg, rgba(255,255,255,0.95), rgba(255,246,235,0.98)),
-        radial-gradient(circle at top right, rgba(15, 118, 110, 0.06), transparent 30%);
-    }
-
-    .story-card::after {
-      content: "";
-      position: absolute;
-      inset: auto 16px 0 auto;
-      width: 120px;
-      height: 120px;
-      background: radial-gradient(circle, rgba(154, 52, 18, 0.10), transparent 68%);
-      pointer-events: none;
-    }
-
-    .story-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 10px;
-    }
-
-    .token {
-      display: inline-flex;
-      align-items: center;
-      padding: 4px 8px;
-      border-radius: 999px;
-      background: #f8f4ee;
-      color: #4b5563;
-      font-size: 12px;
-    }
-
-    .story-copy {
-      margin-top: 10px;
-      color: #374151;
-      font-size: 13px;
-    }
-
-    .story-copy.small {
-      color: var(--muted);
-      font-size: 12px;
     }
 
     .dropzone {
@@ -440,7 +390,6 @@
     .jobs-split { display: grid; grid-template-columns: minmax(420px, 0.9fr) minmax(480px, 1.1fr); gap: 16px; }
     .job-list { max-height: 610px; overflow: auto; padding-right: 4px; }
     .log-output { min-height: 480px; max-height: 610px; }
-    .board,
     .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .input-layout { display: grid; grid-template-columns: minmax(280px, 0.65fr) minmax(0, 1.35fr); gap: 18px; }
     .input-card { padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255, 254, 250, 0.74); }
@@ -459,7 +408,6 @@
     }
 
     @media (min-width: 1680px) {
-      .board,
       .gallery { grid-template-columns: repeat(4, minmax(0, 1fr)); }
     }
   </style>
@@ -802,49 +750,6 @@
         .replaceAll('"', "&quot;");
     }
 
-    function headingType(text, fallback = "asset") {
-      if (/角色|character/i.test(text)) return "character";
-      if (/场景|scene/i.test(text)) return "scene";
-      if (/道具|prop/i.test(text)) return "prop";
-      if (/群像|crowd/i.test(text)) return "crowd";
-      return fallback;
-    }
-
-    function parseAssetPrompts(text) {
-      const tasks = [];
-      let currentType = "asset";
-      let currentName = "";
-      let inFence = false;
-      let fence = [];
-      for (const raw of String(text || "").split(/\r?\n/)) {
-        const line = raw.trim();
-        if (!line) continue;
-        if (line.startsWith("#")) {
-          currentName = line.replace(/^#+/, "").trim();
-          currentType = headingType(currentName, currentType);
-          continue;
-        }
-        if (line.startsWith("```")) {
-          if (inFence) {
-            const prompt = fence.join("\n").trim();
-            if (prompt) tasks.push({ type: currentType, name: currentName, prompt });
-            fence = [];
-          }
-          inFence = !inFence;
-          continue;
-        }
-        if (inFence) {
-          fence.push(raw);
-          continue;
-        }
-        if (/prompt|提示词/i.test(line)) {
-          const prompt = line.replace(/^[-*\s]*[^:：]{0,30}[:：]/, "").trim();
-          if (prompt) tasks.push({ type: currentType, name: currentName, prompt });
-        }
-      }
-      return tasks;
-    }
-
     function setStatus(id, text, tone = "warn") {
       const node = $(id);
       node.className = "status" + (tone === "good" ? " good" : tone === "bad" ? " bad" : "");
@@ -853,12 +758,6 @@
 
     function normalizeProjectPath(path) {
       return String(path || "").replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase();
-    }
-
-    function storyboardGroups() {
-      if (!state.storyboard || typeof state.storyboard !== "object" || Array.isArray(state.storyboard)) return [];
-      if (!Array.isArray(state.storyboard.groups)) return [];
-      return state.storyboard.groups.filter(group => group && typeof group === "object" && !Array.isArray(group));
     }
 
     function deriveNextAction() {
@@ -1162,74 +1061,6 @@
       setText("configRevision", `rev ${data.revision || 0}`);
       setStatus("settingsStatus", "模型与运行时配置已热更新，后续任务会直接使用新配置。", "good");
       await refreshRuntime();
-    }
-
-    function renderStoryboard() {
-      const container = $("storyBoard");
-      const storyboardObject = state.storyboard && typeof state.storyboard === "object" && !Array.isArray(state.storyboard)
-        ? state.storyboard
-        : null;
-      let groups = storyboardObject && Array.isArray(storyboardObject.groups) ? storyboardObject.groups : [];
-      const sourceGroupCount = groups.length;
-      groups = groups.filter(group => group && typeof group === "object").filter(group => !Array.isArray(group));
-      const malformedGroup = groups.some(group => {
-        const refs = group.references;
-        const invalidRefs = refs != null && (
-          typeof refs !== "object"
-          || Array.isArray(refs)
-          || ["characters", "crowds", "scenes", "props"].some(key => refs[key] != null && !Array.isArray(refs[key]))
-        );
-        const invalidSegments = group.segments != null && (
-          !Array.isArray(group.segments)
-          || group.segments.some(segment => !segment || typeof segment !== "object" || Array.isArray(segment))
-        );
-        return invalidRefs || invalidSegments;
-      });
-      const invalidStructure = state.storyboard != null && (
-        !storyboardObject
-        || !Array.isArray(storyboardObject.groups)
-        || groups.length !== sourceGroupCount
-        || malformedGroup
-      );
-      container.innerHTML = "";
-      if (!groups.length) {
-        container.innerHTML = invalidStructure
-          ? '<div class="status bad">分镜结构无效：groups 必须是包含分镜对象的数组。</div>'
-          : '<div class="muted">导入或加载项目后，这里会显示分镜卡片。</div>';
-        if (invalidStructure) setStatus("inputStatus", "分镜结构无效，请检查 groups、references 与 segments。", "bad");
-        return;
-      }
-      for (const group of groups) {
-        const refs = refsFor(group);
-        const assets = matchedAssets(group);
-        const segments = Array.isArray(group.segments)
-          ? group.segments.filter(segment => segment && typeof segment === "object" && !Array.isArray(segment))
-          : [];
-        const card = document.createElement("div");
-        card.className = "story-card";
-        card.innerHTML = `
-          <div class="story-top">
-            <div>
-              <h3>分镜 ${escapeHtml(group.group_id ?? group.id ?? "?")}</h3>
-              <p class="story-copy small">时长 ${escapeHtml(group.duration ?? "-")} 秒</p>
-            </div>
-            <span class="pill teal">${assets.length} 个匹配资产</span>
-          </div>
-          <div class="story-meta">
-            ${(refs.characters || []).map(item => `<span class="token">角色 · ${escapeHtml(item)}</span>`).join("")}
-            ${(refs.scenes || []).map(item => `<span class="token">场景 · ${escapeHtml(item)}</span>`).join("")}
-            ${(refs.props || []).map(item => `<span class="token">道具 · ${escapeHtml(item)}</span>`).join("")}
-          </div>
-          <p class="story-copy">${escapeHtml(group.camera_track || group.theme || "无 camera_track，可在 storyboard 中补充镜头运动信息。")}</p>
-          <p class="story-copy small">${escapeHtml(segments.slice(0, 2).map(item => item.action || item.dialogue || item.type || "").filter(Boolean).join(" / ") || "暂无段落摘要")}</p>
-        `;
-        container.appendChild(card);
-      }
-      if (invalidStructure) {
-        setStatus("inputStatus", `已跳过无效分镜结构，并解析 ${groups.length} 个有效分镜。`, "bad");
-      } else {
-        setStatus("inputStatus", `Parsed ${groups.length} legacy storyboard cards.`, "good");
-      }
     }
 
     async function loadProjectState() {
