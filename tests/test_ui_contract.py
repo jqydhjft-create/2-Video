@@ -208,6 +208,20 @@ class UIContractTests(unittest.TestCase):
         missing = [marker for marker in markers if marker not in self.html]
         self.assertFalse(missing, f"Missing task import normalization markers: {missing}")
 
+    def test_task_import_preserves_source_files_for_project_input(self):
+        markers = (
+            "taskSourceFiles:",
+            "state.taskSourceFiles.asset",
+            "state.taskSourceFiles.video",
+            "asset_tasks_file:",
+            "video_tasks_file:",
+            "name: file.name",
+            "text",
+        )
+
+        missing = [marker for marker in markers if marker not in self.html]
+        self.assertFalse(missing, f"Missing task source file preservation markers: {missing}")
+
     def test_settings_drawer_is_modal_and_manages_focus(self):
         markers = (
             'role="dialog"',

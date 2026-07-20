@@ -230,17 +230,38 @@ def apply_app_defaults_to_project(project: Path) -> None:
 def save_input_texts(project: Path, data: dict[str, Any]) -> dict[str, str]:
     paths = project_paths(project)
     paths["asset_tasks"].parent.mkdir(parents=True, exist_ok=True)
+    input_dir = project / "input"
+    input_dir.mkdir(parents=True, exist_ok=True)
     saved: dict[str, str] = {}
     if data.get("asset_tasks_text") is not None:
         tasks = parse_task_array(str(data.get("asset_tasks_text") or ""), "asset_tasks_text")
         target = paths["asset_tasks"]
         target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+        input_target = input_dir / "asset_tasks.json"
+        input_target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
         saved["asset_tasks.json"] = str(target)
+        saved["input/asset_tasks.json"] = str(input_target)
     if data.get("video_tasks_text") is not None:
         tasks = parse_task_array(str(data.get("video_tasks_text") or ""), "video_tasks_text")
         target = paths["video_tasks"]
         target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+        input_target = input_dir / "video_tasks.json"
+        input_target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
         saved["video_tasks.json"] = str(target)
+        saved["input/video_tasks.json"] = str(input_target)
+    for key in ("asset_tasks_file", "video_tasks_file"):
+        source = data.get(key)
+        if not isinstance(source, dict):
+            continue
+        text = source.get("text")
+        if text is None:
+            continue
+        filename = safe_name(Path(str(source.get("name") or key)).name, max_length=128, fallback=f"{key}.json")
+        if filename in {"asset_tasks.json", "video_tasks.json"}:
+            continue
+        target = input_dir / filename
+        target.write_text(str(text), encoding="utf-8")
+        saved[f"input/{filename}"] = str(target)
     return saved
 
 

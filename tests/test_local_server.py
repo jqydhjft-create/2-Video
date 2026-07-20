@@ -160,11 +160,39 @@ class LocalServerTests(unittest.TestCase):
             paths = local_server.project_paths(project)
             asset_tasks = json.loads(paths["asset_tasks"].read_text(encoding="utf-8"))
             video_tasks = json.loads(paths["video_tasks"].read_text(encoding="utf-8"))
+            input_asset_tasks = json.loads((project / "input" / "asset_tasks.json").read_text(encoding="utf-8"))
+            input_video_tasks = json.loads((project / "input" / "video_tasks.json").read_text(encoding="utf-8"))
 
         self.assertEqual(asset_tasks[0]["id"], "character_001")
         self.assertEqual(video_tasks[0]["id"], "group_001")
+        self.assertEqual(input_asset_tasks[0]["id"], "character_001")
+        self.assertEqual(input_video_tasks[0]["id"], "group_001")
         self.assertEqual(saved["asset_tasks.json"], str(paths["asset_tasks"]))
         self.assertEqual(saved["video_tasks.json"], str(paths["video_tasks"]))
+        self.assertEqual(saved["input/asset_tasks.json"], str(project / "input" / "asset_tasks.json"))
+        self.assertEqual(saved["input/video_tasks.json"], str(project / "input" / "video_tasks.json"))
+
+    def test_save_input_texts_archives_uploaded_source_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "episode_lab"
+            saved = local_server.save_input_texts(
+                project,
+                {
+                    "video_tasks_text": json.dumps(
+                        [{"id": "group_001", "prompt": "motion", "size": "9:16", "resolution": "720p"}]
+                    ),
+                    "video_tasks_file": {
+                        "name": "../skill-video-output.json",
+                        "text": json.dumps({"video_tasks": [{"id": "group_001", "prompt": "motion"}]}),
+                    },
+                },
+            )
+
+            archived = project / "input" / "skill-video-output.json"
+            archived_text = archived.read_text(encoding="utf-8")
+
+        self.assertEqual(archived_text, json.dumps({"video_tasks": [{"id": "group_001", "prompt": "motion"}]}))
+        self.assertEqual(saved["input/skill-video-output.json"], str(archived))
 
     def test_save_input_texts_rejects_malformed_task_files(self):
         with tempfile.TemporaryDirectory() as tmp:

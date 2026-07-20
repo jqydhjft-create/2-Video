@@ -620,6 +620,10 @@
       jobs: [],
       jobsPage: 1,
       jobsPageSize: 6,
+      taskSourceFiles: {
+        asset: null,
+        video: null
+      },
       outputs: [],
       appConfig: {},
       pendingOperations: new Set(),
@@ -889,7 +893,9 @@
       const payload = {
         project: value("projectPath"),
         asset_tasks_text: value("assetTasksText") || undefined,
-        video_tasks_text: value("videoTasksText") || undefined
+        video_tasks_text: value("videoTasksText") || undefined,
+        asset_tasks_file: state.taskSourceFiles.asset || undefined,
+        video_tasks_file: state.taskSourceFiles.video || undefined
       };
       await api("/api/project/inputs", {
         method: "POST",
@@ -1096,6 +1102,8 @@
       if (!requestedProject) {
         state.assetTaskCount = 0;
         state.videoTaskCount = 0;
+        state.taskSourceFiles.asset = null;
+        state.taskSourceFiles.video = null;
         setValue("assetTasksText", "");
         setValue("videoTasksText", "");
         renderOverview();
@@ -1186,6 +1194,7 @@
       const parsed = JSON.parse(text);
       const tasks = normalizeTaskFilePayload(parsed, targetId);
       setValue(targetId, JSON.stringify(tasks, null, 2));
+      return { name: file.name, text };
     }
 
     function bindFileInputs() {
@@ -1193,9 +1202,10 @@
         const file = event.target.files[0];
         if (!file) return;
         try {
-          await importTaskFile(file, "assetTasksText");
+          state.taskSourceFiles.asset = await importTaskFile(file, "assetTasksText");
           setStatus("inputStatus", "Image task JSON loaded. Save inputs to persist it.", "good");
         } catch (error) {
+          state.taskSourceFiles.asset = null;
           setStatus("inputStatus", `Cannot import image task JSON: ${error.message}`, "bad");
         }
       });
@@ -1203,9 +1213,10 @@
         const file = event.target.files[0];
         if (!file) return;
         try {
-          await importTaskFile(file, "videoTasksText");
+          state.taskSourceFiles.video = await importTaskFile(file, "videoTasksText");
           setStatus("inputStatus", "Video task JSON loaded. Save inputs to persist it.", "good");
         } catch (error) {
+          state.taskSourceFiles.video = null;
           setStatus("inputStatus", `Cannot import video task JSON: ${error.message}`, "bad");
         }
       });
