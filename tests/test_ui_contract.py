@@ -178,6 +178,24 @@ class UIContractTests(unittest.TestCase):
             "Retryable jobs must match the active project",
         )
 
+    def test_jobs_list_has_pagination_and_delete_controls(self):
+        markers = (
+            'id="jobsPagination"',
+            'id="prevJobsPage"',
+            'id="jobsPageLabel"',
+            'id="nextJobsPage"',
+            "jobsPage: 1",
+            "jobsPageSize:",
+            "function updateJobsPagination",
+            "function deleteJob(jobId)",
+            'class="danger delete-job"',
+            "method: \"DELETE\"",
+            "/api/jobs/${encodeURIComponent(jobId)}",
+        )
+
+        missing = [marker for marker in markers if marker not in self.html]
+        self.assertFalse(missing, f"Missing job pagination/delete markers: {missing}")
+
     def test_settings_drawer_is_modal_and_manages_focus(self):
         markers = (
             'role="dialog"',

@@ -31,6 +31,37 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(result["video_models"], ["doubao-seedance-2.0"])
         self.assertNotIn("session-secret", json.dumps(result))
 
+    def test_delete_job_removes_finished_job_and_persists_state(self):
+        local_server.JOBS["job-1"] = {
+            "id": "job-1",
+            "status": "failed",
+            "steps": [],
+            "logs": ["boom"],
+        }
+        local_server.JOB_THREADS["job-1"] = threading.Thread(target=lambda: None)
+
+        original_state_path = local_server.RUNTIME_STATE_PATH
+        with tempfile.TemporaryDirectory() as tmp:
+            local_server.RUNTIME_STATE_PATH = Path(tmp) / "runtime_state.json"
+            try:
+                deleted = local_server.delete_job("job-1")
+                persisted = json.loads(local_server.RUNTIME_STATE_PATH.read_text(encoding="utf-8"))
+            finally:
+                local_server.RUNTIME_STATE_PATH = original_state_path
+
+        self.assertEqual(deleted["id"], "job-1")
+        self.assertNotIn("job-1", local_server.JOBS)
+        self.assertNotIn("job-1", local_server.JOB_THREADS)
+        self.assertEqual(persisted["jobs"], [])
+
+    def test_delete_job_rejects_running_job(self):
+        local_server.JOBS["job-1"] = {"id": "job-1", "status": "running", "steps": [], "logs": []}
+
+        with self.assertRaisesRegex(RuntimeError, "running"):
+            local_server.delete_job("job-1")
+
+        self.assertIn("job-1", local_server.JOBS)
+
     def test_model_catalog_query_rejects_api_key_without_fetching(self):
         self.assertTrue(hasattr(local_server, "model_catalog_query"), "model_catalog_query helper is missing")
         calls = []

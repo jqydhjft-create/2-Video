@@ -575,6 +575,20 @@ def resume_job(job_id: str, data: dict[str, Any] | None = None) -> dict[str, Any
         return deepcopy(job)
 
 
+def delete_job(job_id: str) -> dict[str, Any]:
+    with RUNTIME_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            raise KeyError(job_id)
+        if job.get("status") == "running":
+            raise RuntimeError("cannot delete running job")
+        deleted = deepcopy(job)
+        JOBS.pop(job_id, None)
+        JOB_THREADS.pop(job_id, None)
+        persist_runtime_state()
+        return deleted
+
+
 def active_gate_counts() -> dict[str, int]:
     counts = {name: 0 for name in GATES}
     for job in JOBS.values():
@@ -866,6 +880,28 @@ class Handler(BaseHTTPRequestHandler):
                     init_project_folder(project)
                 saved = save_input_texts(project, data)
                 self.send_json({"project": project_summary(project), "saved": saved})
+                return
+            self.send_error_json(404, "not found")
+        except Exception as exc:
+            self.send_error_json(500, str(exc))
+
+    def do_DELETE(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        try:
+            if not browser_origin_allowed(self.headers.get("origin"), self.headers.get("host") or ""):
+                self.send_error_json(403, "cross-origin request denied")
+                return
+            if parsed.path.startswith("/api/jobs/"):
+                job_id = urllib.parse.unquote(parsed.path.rsplit("/", 1)[-1])
+                try:
+                    deleted = delete_job(job_id)
+                except KeyError:
+                    self.send_error_json(404, "job not found")
+                    return
+                except RuntimeError as exc:
+                    self.send_error_json(409, str(exc))
+                    return
+                self.send_json({"job_id": job_id, "job": job_public_view(deleted)})
                 return
             self.send_error_json(404, "not found")
         except Exception as exc:

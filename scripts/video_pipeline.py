@@ -116,10 +116,7 @@ def init_project(args: argparse.Namespace) -> None:
         project / "config",
         project / "input",
         project / "work",
-        paths["assets"] / "characters",
-        paths["assets"] / "scenes",
-        paths["assets"] / "props",
-        paths["assets"] / "crowds",
+        paths["assets"],
         paths["videos"],
         paths["logs"],
     ]:

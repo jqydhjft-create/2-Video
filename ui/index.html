@@ -172,6 +172,12 @@
       color: #fff;
     }
 
+    button.danger {
+      border-color: #fecaca;
+      color: #b91c1c;
+      background: #fff5f5;
+    }
+
     .actions {
       display: flex;
       flex-wrap: wrap;
@@ -388,7 +394,9 @@
     .workspace-panel { margin-top: 12px; min-height: 430px; }
     .workspace-panel[hidden] { display: none; }
     .jobs-split { display: grid; grid-template-columns: minmax(420px, 0.9fr) minmax(480px, 1.1fr); gap: 16px; }
+    .jobs-column { min-height: 0; }
     .job-list { max-height: 610px; overflow: auto; padding-right: 4px; }
+    .jobs-pagination { justify-content: space-between; margin-top: 10px; }
     .log-output { min-height: 480px; max-height: 610px; }
     .gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .input-layout { display: grid; grid-template-columns: minmax(280px, 0.65fr) minmax(0, 1.35fr); gap: 18px; }
@@ -552,7 +560,14 @@
             <p>每个任务都会展示阶段状态，可从失败或中断位置继续恢复。</p>
           </div>
         </div>
-        <div class="job-list" id="jobsList"></div>
+        <div class="jobs-column" id="jobsColumn">
+          <div class="job-list" id="jobsList"></div>
+          <div class="actions jobs-pagination" id="jobsPagination">
+            <button id="prevJobsPage">上一页</button>
+            <span class="muted" id="jobsPageLabel">第 1 页 / 共 1 页</span>
+            <button id="nextJobsPage">下一页</button>
+          </div>
+        </div>
       </section>
 
       <section id="legacyOutputs">
@@ -603,6 +618,8 @@
       videoTaskCount: 0,
       projects: [],
       jobs: [],
+      jobsPage: 1,
+      jobsPageSize: 6,
       outputs: [],
       appConfig: {},
       pendingOperations: new Set(),
@@ -630,6 +647,9 @@
       if (kind === "run") buttons.add($({ assets: "runAssets", videos: "runVideos" }[detail]));
       if (kind === "resume") {
         document.querySelectorAll(`[data-resume="${CSS.escape(detail)}"]`).forEach(button => buttons.add(button));
+      }
+      if (kind === "delete") {
+        document.querySelectorAll(`[data-delete="${CSS.escape(detail)}"]`).forEach(button => buttons.add(button));
       }
       const nextAction = $("nextAction");
       const nextKey = nextAction.dataset.action === "resume"
@@ -674,7 +694,7 @@
       shell.prepend(overview);
       overview.after(tabs);
       tabs.after(...panels);
-      $("jobsWorkspace").append($("jobsList"), $("jobLogs"));
+      $("jobsWorkspace").append($("jobsColumn"), $("jobLogs"));
       $("outputsWorkspace").append($("previewGrid"));
       $("projectInputControls").append($("legacyInputs"));
       $("settingsControls").append($("legacySettings"));
@@ -910,23 +930,49 @@
       renderOverview();
     }
 
+    async function deleteJob(jobId) {
+      await api(`/api/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
+      if (state.activeJobId === jobId) {
+        state.activeJobId = "";
+        $("jobLogs").textContent = "已删除任务记录。";
+      }
+      await refreshJobs();
+      await refreshRuntime();
+      renderOverview();
+    }
+
+    function updateJobsPagination(totalJobs) {
+      const totalPages = Math.max(1, Math.ceil(totalJobs / state.jobsPageSize));
+      state.jobsPage = Math.min(Math.max(1, state.jobsPage), totalPages);
+      $("jobsPagination").hidden = totalJobs <= state.jobsPageSize;
+      $("jobsPageLabel").textContent = `第 ${state.jobsPage} 页 / 共 ${totalPages} 页`;
+      $("prevJobsPage").disabled = state.jobsPage <= 1;
+      $("nextJobsPage").disabled = state.jobsPage >= totalPages;
+      return totalPages;
+    }
+
     async function refreshJobs() {
       const data = await api("/api/jobs");
       const jobs = data.jobs || [];
       state.jobs = jobs;
       const list = $("jobsList");
       list.innerHTML = "";
+      updateJobsPagination(jobs.length);
       if (!jobs.length) {
         state.activeJobId = "";
         $("jobLogs").textContent = "暂无任务日志。启动流程后可在这里查看实时输出。";
         list.innerHTML = '<div class="status">还没有任务记录。准备好项目输入后，可从上方下一步开始。</div>';
+        $("jobsPagination").hidden = true;
         renderOverview();
         return;
       }
       const preferred = jobs.find(job => job.id === state.activeJobId) || jobs[0];
       state.activeJobId = preferred.id;
-      for (const job of jobs) {
+      const pageStart = (state.jobsPage - 1) * state.jobsPageSize;
+      const pageJobs = jobs.slice(pageStart, pageStart + state.jobsPageSize);
+      for (const job of pageJobs) {
         const retryable = ["failed", "interrupted"].includes(job.status);
+        const deletingRunning = job.status === "running";
         const wrapper = document.createElement("div");
         wrapper.className = "job-card";
         wrapper.innerHTML = `
@@ -949,6 +995,7 @@
           <div class="actions" style="margin-top:10px;">
             <button data-job="${escapeHtml(job.id)}" class="show-job">查看日志</button>
             ${retryable ? `<button data-resume="${escapeHtml(job.id)}" class="primary resume-job">从断点恢复</button>` : ""}
+            <button data-delete="${escapeHtml(job.id)}" class="danger delete-job"${deletingRunning ? " disabled" : ""}>删除</button>
           </div>
         `;
         list.appendChild(wrapper);
@@ -963,6 +1010,12 @@
       list.querySelectorAll(".resume-job").forEach(button => {
         button.addEventListener("click", async () => {
           await withPending(`resume:${button.dataset.resume}`, button, () => resumeJob(button.dataset.resume))
+            .catch(error => setStatus("runtimeStatus", error.message, "bad"));
+        });
+      });
+      list.querySelectorAll(".delete-job").forEach(button => {
+        button.addEventListener("click", async () => {
+          await withPending(`delete:${button.dataset.delete}`, button, () => deleteJob(button.dataset.delete))
             .catch(error => setStatus("runtimeStatus", error.message, "bad"));
         });
       });
@@ -1157,6 +1210,14 @@
       $("saveAppConfig").onclick = event => withPending("settings-save", event.currentTarget, saveAppConfig)
         .catch(error => setStatus("settingsStatus", error.message, "bad"));
       $("refreshRuntime").onclick = () => refreshRuntime().catch(error => setStatus("runtimeStatus", error.message, "bad"));
+      $("prevJobsPage").onclick = () => {
+        state.jobsPage = Math.max(1, state.jobsPage - 1);
+        refreshJobs().catch(error => setStatus("runtimeStatus", error.message, "bad"));
+      };
+      $("nextJobsPage").onclick = () => {
+        state.jobsPage += 1;
+        refreshJobs().catch(error => setStatus("runtimeStatus", error.message, "bad"));
+      };
       for (const id of ["projectsList"]) {
         $(id).addEventListener("change", event => selectProject(event.target.value)
           .catch(error => setStatus("inputStatus", error.message, "bad")));

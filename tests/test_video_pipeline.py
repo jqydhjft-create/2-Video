@@ -18,6 +18,16 @@ SPEC.loader.exec_module(video_pipeline)
 
 
 class VideoPipelineTests(unittest.TestCase):
+    def test_init_project_uses_flat_asset_output_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "episode_lab"
+            video_pipeline.init_project(type("Args", (), {"project": project})())
+
+            self.assertTrue((project / "output" / "assets").is_dir())
+            for name in ("characters", "scenes", "props", "crowds"):
+                with self.subTest(name=name):
+                    self.assertFalse((project / "output" / "assets" / name).exists())
+
     def test_build_payload_rejects_non_apimart_provider(self):
         with contextlib.redirect_stderr(io.StringIO()):
             with self.assertRaisesRegex(SystemExit, "1"):
