@@ -15,16 +15,13 @@ import argparse
 import json
 import mimetypes
 import os
-import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
 import traceback
-import urllib.error
 import urllib.parse
-import urllib.request
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
@@ -43,6 +40,7 @@ from project_runtime import (
     append_jsonl,
     is_within,
     project_paths,
+    read_json,
     safe_name,
 )
 
@@ -57,6 +55,8 @@ GATE_SIZES: dict[str, int] = {}
 RUNTIME_META: dict[str, Any] = {"started_at": time.time()}
 TERMINAL_STATES = {"succeeded", "failed", "cancelled", "interrupted"}
 LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
+APIMART_IMAGE_MODEL = "gpt-image-2"
+APIMART_VIDEO_MODEL = "doubao-seedance-2.0"
 
 
 def utc_ts() -> float:
@@ -229,17 +229,38 @@ def apply_app_defaults_to_project(project: Path) -> None:
 
 def save_input_texts(project: Path, data: dict[str, Any]) -> dict[str, str]:
     paths = project_paths(project)
-    paths["storyboard"].parent.mkdir(parents=True, exist_ok=True)
+    paths["asset_tasks"].parent.mkdir(parents=True, exist_ok=True)
     saved: dict[str, str] = {}
-    if data.get("storyboard_text") is not None:
-        target = paths["storyboard"]
-        target.write_text(str(data.get("storyboard_text") or ""), encoding="utf-8")
-        saved["storyboard.json"] = str(target)
-    if data.get("asset_prompts_text") is not None:
-        target = paths["asset_prompts"]
-        target.write_text(str(data.get("asset_prompts_text") or ""), encoding="utf-8")
-        saved["asset_prompts.md"] = str(target)
+    if data.get("asset_tasks_text") is not None:
+        tasks = parse_task_array(str(data.get("asset_tasks_text") or ""), "asset_tasks_text")
+        target = paths["asset_tasks"]
+        target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+        saved["asset_tasks.json"] = str(target)
+    if data.get("video_tasks_text") is not None:
+        tasks = parse_task_array(str(data.get("video_tasks_text") or ""), "video_tasks_text")
+        target = paths["video_tasks"]
+        target.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding="utf-8")
+        saved["video_tasks.json"] = str(target)
     return saved
+
+
+def parse_task_array(text: str, field_name: str) -> list[dict[str, Any]]:
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{field_name} must be valid JSON: {exc}") from exc
+    if not isinstance(value, list):
+        raise ValueError(f"{field_name} must be a JSON array")
+    tasks: list[dict[str, Any]] = []
+    for index, item in enumerate(value, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"{field_name}[{index}] must be an object")
+        if not str(item.get("id") or "").strip():
+            raise ValueError(f"{field_name}[{index}] missing id")
+        if not str(item.get("prompt") or "").strip():
+            raise ValueError(f"{field_name}[{index}] missing prompt")
+        tasks.append(item)
+    return tasks
 
 
 def write_project_config(project: Path, config: dict[str, Any]) -> None:
@@ -288,287 +309,20 @@ def env_for_run(data: dict[str, Any]) -> dict[str, str]:
     return env
 
 
-def classify_model(model_id: str) -> str:
-    value = str(model_id or "").strip().casefold()
-    video_tokens = ("seedance", "video", "veo", "kling", "luma", "runway", "hailuo", "sora")
-    image_tokens = ("image", "flux", "sd", "midjourney", "recraft", "imagen", "dalle")
-    if any(token in value for token in video_tokens):
-        return "video"
-    if any(token in value for token in image_tokens):
-        return "image"
-    return "other"
-
-
-def metadata_strings(item: dict[str, Any]) -> list[str]:
-    values: list[str] = []
-    for key in (
-        "type",
-        "object",
-        "owned_by",
-        "family",
-        "group",
-        "category",
-        "modality",
-        "input_modality",
-        "output_modality",
-    ):
-        value = item.get(key)
-        if value not in (None, ""):
-            values.append(str(value))
-    for key in ("modalities", "capabilities", "tags", "features", "supported_generation_types"):
-        value = item.get(key)
-        if isinstance(value, list):
-            values.extend(str(entry) for entry in value if entry not in (None, ""))
-        elif isinstance(value, dict):
-            values.extend(f"{subkey}:{subvalue}" for subkey, subvalue in value.items() if subvalue not in (None, ""))
-    endpoint = item.get("endpoint") or item.get("path")
-    if endpoint not in (None, ""):
-        values.append(str(endpoint))
-    return values
-
-
-def classify_model_item(item: dict[str, Any], model_id: str) -> str:
-    combined = " ".join(metadata_strings(item)).casefold()
-    video_tokens = ("video", "text-to-video", "image-to-video", "seedance", "veo", "kling", "runway", "luma", "sora")
-    image_tokens = ("image", "text-to-image", "image-generation", "gpt-image", "flux", "sdxl", "stable-diffusion", "recraft", "imagen", "dalle")
-    if any(token in combined for token in video_tokens):
-        return "video"
-    if any(token in combined for token in image_tokens):
-        return "image"
-    return classify_model(model_id)
-
-
-def candidate_model_urls(base_url: str) -> list[str]:
-    root = str(base_url or "").strip().rstrip("/")
-    if not root:
-        raise ValueError("missing base_url")
-    parsed = urllib.parse.urlparse(root)
-    base_root = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else root
-    candidates = [urllib.parse.urljoin(root + "/", "models")]
-    if parsed.path.endswith("/v1"):
-        candidates.append(base_root.rstrip("/") + "/models")
-    else:
-        candidates.append(base_root.rstrip("/") + "/v1/models")
-    candidates.append(base_root.rstrip("/") + "/api/models")
-    candidates.append(base_root.rstrip("/") + "/model/list")
-    candidates.append(base_root.rstrip("/") + "/models/list")
-    return list(dict.fromkeys(candidates))
-
-
-def website_slug_for_model(model_id: str) -> str:
-    return re.sub(r"[^a-z0-9-]+", "-", str(model_id or "").strip().casefold()).strip("-")
-
-
-def display_model_from_slug(slug: str) -> str:
-    text = str(slug or "").strip("-")
-    text = re.sub(r"-(\d)-(\d)\b", r"-\1.\2", text)
-    text = re.sub(r"-(\d)-(\d)-(\d)\b", r"-\1.\2.\3", text)
-    return text
-
-
-def canonical_model_variants(text: str) -> list[str]:
-    raw = str(text or "").strip().casefold()
-    if not raw:
-        return []
-    candidates = {
-        raw,
-        re.sub(r"\s+", "-", raw),
-        re.sub(r"[^a-z0-9.-]+", "-", raw).strip("-"),
-        re.sub(r"[^a-z0-9-]+", "-", raw).strip("-"),
-    }
-    results: list[str] = []
-    for candidate in candidates:
-        if not candidate:
-            continue
-        normalized = re.sub(r"-(\d)-(\d)\b", r"-\1.\2", candidate)
-        normalized = re.sub(r"-(\d)-(\d)-(\d)\b", r"-\1.\2.\3", normalized)
-        results.append(normalized)
-        results.append(normalized.replace(".", "-"))
-    return list(dict.fromkeys(item for item in results if item))
-
-
-def hinted_model_variants(html: str, model_hints: list[str]) -> list[str]:
-    matches: list[str] = []
-    normalized_html = str(html or "").casefold()
-    suffixes = r"(?:fast|mini|turbo|lite|pro|max|plus)"
-    for hint in model_hints:
-        slug = website_slug_for_model(hint)
-        if not slug:
-            continue
-        base = re.escape(slug).replace(r"\-", r"[-.]")
-        pattern = rf"{base}(?:[-.]{suffixes})?"
-        matches.extend(re.findall(pattern, normalized_html, flags=re.IGNORECASE))
-    return list(dict.fromkeys(display_model_from_slug(match) for match in matches if match))
-
-
-def apimart_website_urls(model_hints: list[str]) -> list[str]:
-    urls = [
-        "https://apimart.ai/zh/model",
-        "https://apimart.ai/model",
-    ]
-    for hint in model_hints:
-        slug = website_slug_for_model(hint)
-        if slug:
-            urls.append(f"https://apimart.ai/zh/model/{slug}")
-            urls.append(f"https://apimart.ai/model/{slug}")
-    return list(dict.fromkeys(urls))
-
-
-def fetch_apimart_website_models(model_hints: list[str]) -> dict[str, Any] | None:
-    headers = {
-        "Accept": "text/html,application/xhtml+xml",
-        "User-Agent": "image2-video-pipeline/0.1",
-    }
-    attempts: list[dict[str, Any]] = []
-    combined_html: list[str] = []
-    for url in apimart_website_urls(model_hints):
-        request = urllib.request.Request(url, headers=headers, method="GET")
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                html = response.read().decode("utf-8", errors="replace")
-            combined_html.append(html)
-            attempts.append({"url": url, "status": "ok"})
-            if len(combined_html) >= 2:
-                break
-        except urllib.error.HTTPError as exc:
-            attempts.append({"url": url, "status": f"http_{exc.code}"})
-        except Exception as exc:
-            attempts.append({"url": url, "status": "error", "detail": str(exc)[:200]})
-    if not combined_html:
-        return None
-    link_matches: list[str] = []
-    for html in combined_html:
-        link_matches.extend(re.findall(r"/(?:zh/)?model/([a-z0-9-]+)", html, flags=re.IGNORECASE))
-    slugs = [slug.casefold() for slug in link_matches if slug]
-    slugs = list(dict.fromkeys(slugs))
-    models = [display_model_from_slug(slug) for slug in slugs]
-    for html in combined_html:
-        models.extend(hinted_model_variants(html, model_hints))
-    models = [model for model in models if model]
-    models = list(dict.fromkeys(models))
-    if not models:
-        return None
-    image_models = [model for model in models if classify_model(model) == "image"]
-    video_models = [model for model in models if classify_model(model) == "video"]
-    fallback_models = [model for model in models if classify_model(model) == "other"]
+def fixed_apimart_model_catalog() -> dict[str, Any]:
     return {
-        "models": models,
-        "image_models": image_models or fallback_models or models,
-        "video_models": video_models or fallback_models or models,
-        "source_url": attempts[0]["url"] if attempts else "https://apimart.ai/zh/model",
-        "source_kind": "website_fallback",
-        "attempts": attempts,
-        "raw_payload": {"scraped_model_slugs": slugs, "attempts": attempts},
+        "models": [APIMART_IMAGE_MODEL, APIMART_VIDEO_MODEL],
+        "image_models": [APIMART_IMAGE_MODEL],
+        "video_models": [APIMART_VIDEO_MODEL],
+        "source_url": "fixed-apimart-workflow",
+        "source_kind": "fixed_apimart_workflow",
+        "attempts": [],
+        "raw_payload": None,
     }
-
-
-def merge_model_catalogs(primary: dict[str, Any], secondary: dict[str, Any]) -> dict[str, Any]:
-    def merged_list(*values: list[str]) -> list[str]:
-        result: list[str] = []
-        for items in values:
-            for item in items or []:
-                for variant in canonical_model_variants(item):
-                    if variant not in result:
-                        result.append(variant)
-                        break
-        return result
-
-    merged = dict(primary)
-    merged["models"] = merged_list(primary.get("models", []), secondary.get("models", []))
-    merged["image_models"] = merged_list(primary.get("image_models", []), secondary.get("image_models", []))
-    merged["video_models"] = merged_list(primary.get("video_models", []), secondary.get("video_models", []))
-    merged["source_kind"] = (
-        primary.get("source_kind")
-        if not secondary.get("models")
-        else f"{primary.get('source_kind', 'api')}+{secondary.get('source_kind', 'website_fallback')}"
-    )
-    merged["fallback_source_url"] = secondary.get("source_url")
-    merged["attempts"] = (primary.get("attempts") or []) + (secondary.get("attempts") or [])
-    merged["raw_payload"] = {
-        "primary": primary.get("raw_payload"),
-        "secondary": secondary.get("raw_payload"),
-    }
-    return merged
 
 
 def fetch_model_catalog(base_url: str, api_key: str = "", model_hints: list[str] | None = None) -> dict[str, Any]:
-    headers = {"Accept": "application/json"}
-    if api_key.strip():
-        headers["Authorization"] = f"Bearer {api_key.strip()}"
-    attempts: list[dict[str, Any]] = []
-    payload: Any = None
-    success_url = ""
-    last_error = ""
-    for url in candidate_model_urls(base_url):
-        request = urllib.request.Request(url, headers=headers, method="GET")
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-            success_url = url
-            attempts.append({"url": url, "status": "ok"})
-            break
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            last_error = f"HTTP {exc.code}: {detail}".strip()
-            attempts.append({"url": url, "status": f"http_{exc.code}", "detail": detail[:400]})
-            continue
-        except Exception as exc:
-            last_error = str(exc)
-            attempts.append({"url": url, "status": "error", "detail": str(exc)[:400]})
-            continue
-    if payload is None:
-        root = str(base_url or "").casefold()
-        if "apimart.ai" in root:
-            fallback = fetch_apimart_website_models(model_hints or [])
-            if fallback:
-                fallback["attempts"] = attempts + [
-                    {"url": item["url"], "status": item["status"], **({"detail": item["detail"]} if "detail" in item else {})}
-                    for item in fallback.get("attempts", [])
-                ]
-                return fallback
-        attempted_urls = ", ".join(item["url"] for item in attempts)
-        raise RuntimeError(f"model catalog not found; tried: {attempted_urls}; last error: {last_error}")
-    raw_items = payload.get("data") if isinstance(payload, dict) else payload
-    items = raw_items if isinstance(raw_items, list) else []
-    models: list[str] = []
-    image_models: list[str] = []
-    video_models: list[str] = []
-    other_models: list[str] = []
-    for item in items:
-        if isinstance(item, dict):
-            model_id = item.get("id") or item.get("model") or item.get("name")
-        else:
-            model_id = item
-        if model_id:
-            model_name = str(model_id)
-            models.append(model_name)
-            bucket = classify_model_item(item, model_name) if isinstance(item, dict) else classify_model(model_name)
-            if bucket == "image":
-                image_models.append(model_name)
-            elif bucket == "video":
-                video_models.append(model_name)
-            else:
-                other_models.append(model_name)
-    models = list(dict.fromkeys(models))
-    image_models = list(dict.fromkeys(image_models))
-    video_models = list(dict.fromkeys(video_models))
-    fallback_models = list(dict.fromkeys(other_models))
-    result = {
-        "models": models,
-        "image_models": image_models or fallback_models or models,
-        "video_models": video_models or fallback_models or models,
-        "source_url": success_url,
-        "source_kind": "api",
-        "attempts": attempts,
-        "raw_payload": payload,
-    }
-    root = str(base_url or "").casefold()
-    if "apimart.ai" in root:
-        hints = list(dict.fromkeys((model_hints or []) + result["models"]))
-        fallback = fetch_apimart_website_models(hints)
-        if fallback:
-            result = merge_model_catalogs(result, fallback)
-    return result
+    return fixed_apimart_model_catalog()
 
 
 def model_catalog_request(data: dict[str, Any]) -> dict[str, Any]:
@@ -598,21 +352,13 @@ def model_catalog_query(query: dict[str, list[str]]) -> dict[str, Any]:
 
 
 def commands_for_mode(project: Path, data: dict[str, Any]) -> list[dict[str, Any]]:
-    mode = str(data.get("mode") or "full")
+    mode = str(data.get("mode") or "")
     resolution = str(data.get("resolution") or "480p")
     asset_concurrency = str(data.get("asset_concurrency") or 4)
     video_concurrency = str(data.get("video_concurrency") or 2)
     force = bool(data.get("force"))
     commands: list[dict[str, Any]] = []
-    if mode in {"full", "assets"}:
-        commands.append(
-            {
-                "id": "prepare-assets",
-                "label": "Prepare assets",
-                "gate": "cpu",
-                "command": [sys.executable, str(SCRIPT), "prepare-assets", str(project)],
-            }
-        )
+    if mode == "assets":
         generate = [
             sys.executable,
             str(SCRIPT),
@@ -632,15 +378,7 @@ def commands_for_mode(project: Path, data: dict[str, Any]) -> list[dict[str, Any
                 "command": generate,
             }
         )
-    if mode in {"full", "videos"}:
-        commands.append(
-            {
-                "id": "prepare-videos",
-                "label": "Prepare videos",
-                "gate": "cpu",
-                "command": [sys.executable, str(SCRIPT), "prepare-videos", str(project), "--resolution", resolution],
-            }
-        )
+    if mode == "videos":
         generate = [
             sys.executable,
             str(SCRIPT),
@@ -660,7 +398,7 @@ def commands_for_mode(project: Path, data: dict[str, Any]) -> list[dict[str, Any
                 "command": generate,
             }
         )
-    if mode in {"full", "videos", "check"}:
+    if mode in {"videos", "check"}:
         commands.append(
             {
                 "id": "check",
@@ -965,17 +703,13 @@ def list_outputs(project: Path) -> dict[str, Any]:
 
 def server_storyboard_view(project: Path) -> dict[str, Any]:
     paths = project_paths(project)
-    storyboard = {}
-    asset_prompt_text = ""
-    if paths["storyboard"].exists():
-        storyboard = json.loads(paths["storyboard"].read_text(encoding="utf-8-sig"))
-    if paths["asset_prompts"].exists():
-        asset_prompt_text = paths["asset_prompts"].read_text(encoding="utf-8-sig")
-    groups = storyboard.get("groups") if isinstance(storyboard, dict) else []
+    asset_tasks = read_json(paths["asset_tasks"], default=[]) if paths["asset_tasks"].exists() else []
+    video_tasks = read_json(paths["video_tasks"], default=[]) if paths["video_tasks"].exists() else []
     return {
-        "storyboard": storyboard if isinstance(storyboard, dict) else {},
-        "asset_prompts_text": asset_prompt_text,
-        "group_count": len(groups) if isinstance(groups, list) else 0,
+        "asset_tasks": len(asset_tasks) if isinstance(asset_tasks, list) else 0,
+        "video_tasks": len(video_tasks) if isinstance(video_tasks, list) else 0,
+        "asset_tasks_exists": paths["asset_tasks"].exists(),
+        "video_tasks_exists": paths["video_tasks"].exists(),
     }
 
 

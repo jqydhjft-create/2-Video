@@ -12,12 +12,9 @@ class UIContractTests(unittest.TestCase):
 
     def test_required_desktop_regions_are_present(self):
         markers = (
-            'id="projectSwitcher"',
             'id="projectOverview"',
-            'id="nextAction"',
             'id="workspaceTabs"',
             'data-workspace="jobs"',
-            'data-workspace="storyboard"',
             'data-workspace="outputs"',
             'data-workspace="inputs"',
             'id="advancedSettings"',
@@ -43,6 +40,14 @@ class UIContractTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertTrue(marker in self.html, f"Missing UI marker: {marker}")
 
+    def test_advanced_settings_remains_fixed_apimart_workflow(self):
+        self.assertIn("gpt-image-2", self.html)
+        self.assertIn("doubao-seedance-2.0", self.html)
+        self.assertNotIn('id="provider"', self.html)
+        self.assertNotIn("requestTemplate", self.html)
+        self.assertNotIn("customApi", self.html)
+        self.assertNotIn("custom_api", self.html)
+
     def test_next_action_support_markers_are_present(self):
         markers = (
             "next-action-create",
@@ -57,18 +62,43 @@ class UIContractTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertTrue(marker in self.html, f"Missing UI marker: {marker}")
 
+    def test_structured_task_import_controls_replace_storyboard_inputs(self):
+        required = (
+            'id="assetTasksFile"',
+            'id="videoTasksFile"',
+            'id="assetTasksText"',
+            'id="videoTasksText"',
+            "asset_tasks_text",
+            "video_tasks_text",
+            'id="runAssets"',
+            'id="runVideos"',
+        )
+        forbidden = (
+            'id="storyboardFile"',
+            'id="assetPromptsFile"',
+            'id="storyboardText"',
+            'id="assetPromptsText"',
+            'id="runFull"',
+            'data-workspace="storyboard"',
+            'data-tab="storyboard"',
+        )
+
+        for marker in required:
+            with self.subTest(required=marker):
+                self.assertIn(marker, self.html)
+        for marker in forbidden:
+            with self.subTest(forbidden=marker):
+                self.assertNotIn(marker, self.html)
+
     def function_source(self, start, end):
         start_index = self.html.index(start)
         end_index = self.html.index(end, start_index)
         return self.html[start_index:end_index]
 
-    def test_model_refresh_posts_secret_in_json_body(self):
-        source = self.function_source("async function refreshModels()", "function fillSelect")
-
-        self.assertTrue('api("/api/models", {' in source, "refreshModels must call the fixed model endpoint")
-        self.assertTrue('method: "POST"' in source, "refreshModels must use POST")
-        self.assertTrue("body: JSON.stringify({" in source, "refreshModels must send a JSON body")
-        self.assertTrue("URLSearchParams" not in source, "refreshModels must not put secrets in the query string")
+    def test_model_refresh_ui_is_removed(self):
+        self.assertNotIn('id="refreshModels"', self.html)
+        self.assertNotIn('id="modelCatalogOutput"', self.html)
+        self.assertNotIn("async function refreshModels()", self.html)
 
     def test_paid_operations_and_polling_use_shared_guards(self):
         markers = (
@@ -122,20 +152,6 @@ class UIContractTests(unittest.TestCase):
         )
         missing = [marker for marker in markers if marker not in self.html]
         self.assertFalse(missing, f"Missing dialog focus markers: {missing}")
-
-    def test_storyboard_shapes_are_normalized_before_rendering(self):
-        markers = (
-            "Array.isArray(refs.characters)",
-            "Array.isArray(refs.crowds)",
-            "Array.isArray(refs.scenes)",
-            "Array.isArray(refs.props)",
-            'typeof group === "object"',
-            "groups.filter(group => group && typeof group === \"object\")",
-            "Array.isArray(group.segments)",
-            "分镜结构无效",
-        )
-        missing = [marker for marker in markers if marker not in self.html]
-        self.assertFalse(missing, f"Missing storyboard normalization markers: {missing}")
 
     def test_pending_cleanup_uses_the_original_control_snapshot(self):
         source = self.function_source("async function withPending", "function initDesktopLayout")
@@ -191,15 +207,15 @@ class UIContractTests(unittest.TestCase):
         missing = [marker for marker in markers if marker not in self.html]
         self.assertFalse(missing, f"Missing job log ownership markers: {missing}")
 
-    def test_overview_requires_a_valid_storyboard_group(self):
+    def test_overview_uses_task_import_readiness(self):
         markers = (
-            "function storyboardGroups()",
-            "const groups = storyboardGroups();",
-            "const hasStoryboard = storyboardGroups().length > 0;",
-            '${hasStoryboard ? "分镜已载入" : "待导入分镜"}',
+            "assetTaskCount: 0",
+            "videoTaskCount: 0",
+            "state.assetTaskCount",
+            "state.videoTaskCount",
         )
         missing = [marker for marker in markers if marker not in self.html]
-        self.assertFalse(missing, f"Missing storyboard readiness markers: {missing}")
+        self.assertFalse(missing, f"Missing task readiness markers: {missing}")
 
 
 if __name__ == "__main__":

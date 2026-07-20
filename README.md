@@ -15,11 +15,11 @@ tabs without reloading the page: **Jobs**, **Storyboard**, **Output Preview**, a
 **Project Inputs**. Jobs and logs share a split view; the other tabs keep project
 source material, storyboard state, and generated media separated.
 
-Provider, model, endpoint, resolution, concurrency, and gate controls live in the
-**Advanced Settings** panel. Saved settings apply to subsequent jobs. API keys must
-come from environment variables or the session-only API Key field; the field remains
-in browser memory for the current session and is never written to app or project
-configuration.
+Base URL, fixed APIMart model IDs, resolution, concurrency, and gate controls live
+in the **Advanced Settings** panel. Saved non-secret settings apply to subsequent
+jobs. API keys must come from environment variables or the session-only API Key
+field; the field remains in browser memory for the current session and is never
+written to app or project configuration.
 
 ## Run the app
 
@@ -49,9 +49,9 @@ Put `storyboard.json` and `asset_prompts.md` into `input/`, then run:
 
 ```powershell
 python scripts\video_pipeline.py prepare-assets .\projects\my_project
-python scripts\video_pipeline.py generate-assets .\projects\my_project --dry-run
+python scripts\video_pipeline.py generate-assets .\projects\my_project --download
 python scripts\video_pipeline.py prepare-videos .\projects\my_project
-python scripts\video_pipeline.py generate-videos .\projects\my_project --dry-run
+python scripts\video_pipeline.py generate-videos .\projects\my_project --download
 python scripts\video_pipeline.py check .\projects\my_project --strict
 ```
 

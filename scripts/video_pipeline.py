@@ -14,8 +14,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import time
 import urllib.error
@@ -405,14 +403,6 @@ def response_status(response: dict[str, Any]) -> str:
     return "unknown"
 
 
-def ratio_to_size(ratio: str, resolution: str | None = None) -> str:
-    if resolution == "1080p":
-        return "1080x1920" if ratio == "9:16" else "1920x1080"
-    if resolution == "720p":
-        return "720x1280" if ratio == "9:16" else "1280x720"
-    return "720x1280" if ratio == "9:16" else "1280x720"
-
-
 def build_payload(
     task: dict[str, Any],
     model: str,
@@ -454,42 +444,7 @@ def build_payload(
             }
         )
 
-    if provider == "soullens":
-        if kind == "asset":
-            return compact(
-                {
-                    "model": task.get("model") or model,
-                    "prompt": prompt,
-                    "size": task.get("size") or defaults.get("asset_size", "1024x1024"),
-                    "n": task.get("n") or defaults.get("n", 1),
-                }
-            )
-
-        ratio = str(task.get("ratio") or defaults.get("ratio", "9:16"))
-        resolution = str(task.get("resolution") or defaults.get("resolution", "720p"))
-        return compact(
-            {
-                "model": task.get("model") or model,
-                "prompt": prompt,
-                "image_urls": task.get("image_urls") or None,
-                "size": task.get("size") or defaults.get("video_size") or ratio_to_size(ratio, resolution),
-                "duration": int(task.get("duration") or defaults.get("duration", 5)),
-            }
-        )
-
-    suffixes = []
-    for key in ("ratio", "duration", "resolution"):
-        value = task.get(key)
-        if value:
-            suffixes.append(f"--{key} {value}")
-    if defaults.get("ratio") and "--ratio" not in " ".join(suffixes):
-        suffixes.append(f"--ratio {defaults['ratio']}")
-    if suffixes:
-        prompt = f"{prompt}\n\n{' '.join(suffixes)}"
-    content = [{"type": "text", "text": prompt}]
-    for url in task.get("image_urls") or []:
-        content.append({"type": "image_url", "image_url": {"url": url}})
-    return compact({"model": task.get("model") or model, "content": content, "metadata": task.get("metadata")})
+    die(f"unsupported provider: {provider}; this workflow only supports apimart")
 
 
 def poll(
@@ -507,6 +462,11 @@ def poll(
         die("missing video get path for async polling")
     path = path_template.format(task_id=urllib.parse.quote(remote_id, safe=""))
     url = urllib.parse.urljoin(base_url.rstrip("/") + "/", path.lstrip("/"))
+    parsed_url = urllib.parse.urlparse(url)
+    query = urllib.parse.parse_qs(parsed_url.query, keep_blank_values=True)
+    if "apimart.ai" in str(base_url).casefold() and "language" not in query:
+        separator = "&" if parsed_url.query else "?"
+        url = f"{url}{separator}language=zh"
     last = {}
     while time.time() < deadline:
         last = request_json("GET", url, api_key, user_agent=user_agent)
@@ -562,17 +522,8 @@ def run_batch(args: argparse.Namespace, kind: str) -> None:
     ]
     user_agent = (
         os.getenv("APIMART_USER_AGENT")
-        or os.getenv("SOULLENS_USER_AGENT")
         or cfg["api"].get("user_agent", "image2-video-pipeline/0.1")
     )
-    if args.dry_run:
-        dry = {
-            task["id"]: build_payload(task, model, cfg["defaults"], kind=kind, provider=provider)
-            for task in pending
-        }
-        write_json(project / "work" / f"{kind}_dry_run_payloads.json", dry)
-        print(f"wrote dry-run payloads ({len(dry)} tasks)")
-        return
     if not api_key:
         die(f"missing API key for {kind}; set IMAGE2_API_KEY or SEEDANCE_API_KEY")
     if is_placeholder_api_key(api_key):
@@ -663,43 +614,6 @@ def check_project(args: argparse.Namespace) -> None:
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
-def clear_errors(args: argparse.Namespace) -> None:
-    errors = project_paths(args.project)["errors"]
-    if errors.exists():
-        errors.unlink()
-        print(f"removed {errors}")
-    else:
-        print("no errors file")
-
-
-def stitch_videos(args: argparse.Namespace) -> None:
-    paths = project_paths(args.project)
-    manifest = read_json(paths["video_manifest"], default={})
-    files: list[Path] = []
-    for key in sorted(manifest):
-        item = manifest[key]
-        if isinstance(item, dict):
-            files.extend(Path(path) for path in item.get("files") or [])
-    files = [path for path in files if path.exists()]
-    if not files:
-        die("no downloaded video files found in video_manifest.json")
-    ffmpeg = shutil.which("ffmpeg")
-    if not ffmpeg:
-        die("ffmpeg not found; install ffmpeg or stitch videos manually")
-    concat_path = args.project / "work" / "concat.txt"
-    concat_path.write_text(
-        "\n".join(f"file '{str(path).replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}'" for path in files),
-        encoding="utf-8",
-    )
-    output = args.output or (args.project / "output" / "final" / "episode_001.mp4")
-    output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        [ffmpeg, "-y", "-f", "concat", "-safe", "0", "-i", str(concat_path), "-c", "copy", str(output)],
-        check=True,
-    )
-    print(f"wrote {output}")
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
@@ -710,22 +624,17 @@ def main() -> None:
         "generate-assets",
         "generate-videos",
         "check",
-        "clear-errors",
-        "stitch",
     ):
         p = sub.add_parser(name)
         p.add_argument("project", type=Path)
         if name == "prepare-videos":
             p.add_argument("--resolution", choices=["480p", "720p", "1080p", "4k"])
         if name in ("generate-assets", "generate-videos"):
-            p.add_argument("--dry-run", action="store_true")
             p.add_argument("--download", action="store_true")
             p.add_argument("--force", action="store_true")
             p.add_argument("--concurrency", type=int)
         if name == "check":
             p.add_argument("--strict", action="store_true")
-        if name == "stitch":
-            p.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.command == "init-project":
         init_project(args)
@@ -739,10 +648,6 @@ def main() -> None:
         run_batch(args, "video")
     elif args.command == "check":
         check_project(args)
-    elif args.command == "clear-errors":
-        clear_errors(args)
-    elif args.command == "stitch":
-        stitch_videos(args)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,12 @@
 import importlib.util
+import contextlib
+import io
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 
 
@@ -13,6 +18,107 @@ SPEC.loader.exec_module(video_pipeline)
 
 
 class VideoPipelineTests(unittest.TestCase):
+    def test_build_payload_rejects_non_apimart_provider(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(SystemExit, "1"):
+                video_pipeline.build_payload(
+                    {"id": "asset_001", "prompt": "portrait"},
+                    "some-model",
+                    {},
+                    kind="asset",
+                    provider="soullens",
+                )
+
+    def test_cli_help_exposes_only_core_workflow_commands(self):
+        result = subprocess.run(
+            [sys.executable, str(MODULE_PATH), "--help"],
+            text=True,
+            encoding="utf-8",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+
+        self.assertIn("init-project", result.stdout)
+        self.assertIn("prepare-assets", result.stdout)
+        self.assertIn("generate-assets", result.stdout)
+        self.assertIn("prepare-videos", result.stdout)
+        self.assertIn("generate-videos", result.stdout)
+        self.assertIn("check", result.stdout)
+        self.assertNotIn("clear-errors", result.stdout)
+        self.assertNotIn("stitch", result.stdout)
+
+        generate_help = subprocess.run(
+            [sys.executable, str(MODULE_PATH), "generate-assets", "--help"],
+            text=True,
+            encoding="utf-8",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            check=True,
+        )
+        self.assertNotIn("--dry-run", generate_help.stdout)
+
+    def test_apimart_image_payload_matches_gpt_image_2_contract(self):
+        payload = video_pipeline.build_payload(
+            {"id": "asset_001", "prompt": "portrait", "ratio": "9:16"},
+            "gpt-image-2",
+            {"n": 1, "asset_size": "9:16", "asset_resolution": "2k"},
+            kind="asset",
+            provider="apimart",
+        )
+
+        self.assertEqual(payload["model"], "gpt-image-2")
+        self.assertEqual(payload["prompt"], "portrait")
+        self.assertEqual(payload["n"], 1)
+        self.assertEqual(payload["size"], "9:16")
+        self.assertEqual(payload["resolution"], "2k")
+
+    def test_apimart_video_payload_matches_seedance_2_contract(self):
+        payload = video_pipeline.build_payload(
+            {"id": "group_001", "prompt": "motion", "image_urls": ["https://example.test/a.png"]},
+            "doubao-seedance-2.0",
+            {"video_size": "9:16", "resolution": "480p", "duration": 10, "generate_audio": False},
+            kind="video",
+            provider="apimart",
+        )
+
+        self.assertEqual(payload["model"], "doubao-seedance-2.0")
+        self.assertEqual(payload["prompt"], "motion")
+        self.assertEqual(payload["image_urls"], ["https://example.test/a.png"])
+        self.assertEqual(payload["size"], "9:16")
+        self.assertEqual(payload["resolution"], "480p")
+        self.assertEqual(payload["duration"], 10)
+        self.assertFalse(payload["generate_audio"])
+
+    def test_response_id_reads_apimart_data_task_id(self):
+        self.assertEqual(video_pipeline.response_id({"data": [{"task_id": "task-123"}]}), "task-123")
+
+    def test_poll_adds_language_parameter_for_apimart_task_status(self):
+        calls = []
+        original_request_json = video_pipeline.request_json
+
+        def fake_request_json(method, url, api_key, payload=None, *, user_agent=""):
+            calls.append((method, url, api_key, payload, user_agent))
+            return {"data": {"status": "succeeded"}}
+
+        video_pipeline.request_json = fake_request_json
+        try:
+            result = video_pipeline.poll(
+                "task-123",
+                {"api": {"timeout_seconds": 1, "poll_interval_seconds": 0}},
+                "https://api.apimart.ai/v1",
+                "secret",
+                "ua",
+                "/tasks/{task_id}",
+            )
+        finally:
+            video_pipeline.request_json = original_request_json
+
+        self.assertEqual(result, {"data": {"status": "succeeded"}})
+        parsed = urllib.parse.urlparse(calls[0][1])
+        self.assertEqual(parsed.path, "/v1/tasks/task-123")
+        self.assertEqual(urllib.parse.parse_qs(parsed.query), {"language": ["zh"]})
+
     def test_placeholder_api_key_is_rejected(self):
         self.assertTrue(video_pipeline.is_placeholder_api_key("PASTE_YOUR_KEY_HERE"))
         self.assertTrue(video_pipeline.is_placeholder_api_key("your_api_key_here"))

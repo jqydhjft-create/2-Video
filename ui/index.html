@@ -451,7 +451,6 @@
     .settings-backdrop[hidden] { display: none; }
     .settings-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; }
     .settings-head h2 { margin-top: 5px; font: 700 28px/1.2 Georgia, "Times New Roman", serif; }
-    #modelCatalogOutput { min-height: 150px; margin-top: 12px; }
 
     @media (max-width: 1180px) {
       .header-inner { grid-template-columns: minmax(220px, 1fr) 270px auto auto; }
@@ -472,9 +471,6 @@
         <span class="brand-mark">2V</span>
         <span><strong>2-Video</strong><small>AI short drama production desk</small></span>
       </a>
-      <label class="project-switcher">当前项目
-        <select id="projectSwitcher"><option value="">未选择项目</option></select>
-      </label>
       <span class="pill service-state" id="serverMode">检测中</span>
       <button id="openSettings" aria-controls="advancedSettings" aria-expanded="false">高级设置</button>
     </div>
@@ -502,17 +498,17 @@
           <label class="full">项目路径
             <input id="projectPath" placeholder="默认使用 projects/active_project">
           </label>
-          <label class="full">storyboard.json
-            <input id="storyboardFile" type="file" accept=".json,application/json">
+          <label class="full">Image tasks JSON
+            <input id="assetTasksFile" type="file" accept=".json,application/json">
           </label>
-          <label class="full">asset_prompts.md
-            <input id="assetPromptsFile" type="file" accept=".md,.txt,text/plain,text/markdown">
+          <label class="full">Video tasks JSON
+            <input id="videoTasksFile" type="file" accept=".json,application/json">
           </label>
-          <label class="full">storyboard 文本
-            <textarea id="storyboardText" placeholder="可直接粘贴 storyboard.json"></textarea>
+          <label class="full">Image tasks JSON text
+            <textarea id="assetTasksText" placeholder='[{"id":"character_001","prompt":"...","size":"9:16","resolution":"2k"}]'></textarea>
           </label>
-          <label class="full">asset prompts 文本
-            <textarea id="assetPromptsText" placeholder="可直接粘贴 asset_prompts.md"></textarea>
+          <label class="full">Video tasks JSON text
+            <textarea id="videoTasksText" placeholder='[{"id":"group_001","prompt":"...","size":"9:16","resolution":"720p","duration":5}]'></textarea>
           </label>
         </div>
         <div class="actions" style="margin-top:12px;">
@@ -521,9 +517,8 @@
           <button id="refreshProjects">刷新项目</button>
         </div>
         <div class="actions" style="margin-top:8px;">
-          <button class="primary" id="runFull">启动完整流程</button>
-          <button id="runAssets">仅跑资产</button>
-          <button id="runVideos">仅跑视频</button>
+          <button class="primary" id="runAssets">Generate images</button>
+          <button id="runVideos">Generate videos</button>
         </div>
         <div id="inputStatus" class="status" style="margin-top:12px;">等待导入输入文件。</div>
       </section>
@@ -537,9 +532,6 @@
           <span class="pill teal" id="configRevision">rev -</span>
         </div>
         <div class="grid">
-          <label>Provider
-            <input id="provider" value="apimart">
-          </label>
           <label>Base URL
             <input id="baseUrl" value="https://api.apimart.ai/v1">
           </label>
@@ -582,9 +574,7 @@
         </div>
         <div class="actions" style="margin-top:12px;">
           <button class="primary" id="saveAppConfig">保存并热更新</button>
-          <button id="refreshModels">刷新模型列表</button>
         </div>
-        <textarea id="modelCatalogOutput" class="full" style="margin-top:12px;" placeholder="刷新模型列表后，这里会显示原始返回。"></textarea>
       </section>
 
       <section id="legacyLogs">
@@ -604,7 +594,7 @@
           <div>
             <p class="eyebrow">PROJECT OVERVIEW</p>
             <h1 id="overviewTitle">创建第一个视频项目</h1>
-            <p id="overviewCopy">导入 storyboard.json 与 asset_prompts.md 后开始生成。</p>
+            <p id="overviewCopy">导入图片任务 JSON，生成图片并检查后，再导入视频任务 JSON。</p>
           </div>
           <div class="next-action-panel">
             <span id="nextActionHint">下一步</span>
@@ -635,16 +625,6 @@
         <div class="job-list" id="jobsList"></div>
       </section>
 
-      <section id="legacyStoryboard">
-        <div class="section-head">
-          <div>
-            <h2>分镜卡片看板</h2>
-            <p>根据 storyboard 与 asset prompts 自动生成可视化卡片，帮助检查镜头引用。</p>
-          </div>
-        </div>
-        <div class="board" id="storyBoard"></div>
-      </section>
-
       <section id="legacyOutputs">
         <div class="section-head">
           <div>
@@ -658,7 +638,6 @@
 
     <nav class="workspace-tabs" id="workspaceTabs" aria-label="项目工作区">
       <button class="active" data-tab="jobs" aria-selected="true">任务</button>
-      <button data-tab="storyboard" aria-selected="false">分镜看板</button>
       <button data-tab="outputs" aria-selected="false">输出预览</button>
       <button data-tab="inputs" aria-selected="false">项目输入</button>
     </nav>
@@ -666,16 +645,12 @@
       <div class="section-head"><div><h2>任务与运行日志</h2><p>选择任务查看阶段进度；异常任务可从最后一个未完成阶段恢复。</p></div></div>
       <div class="jobs-split" id="jobsWorkspace"></div>
     </section>
-    <section class="workspace-panel" data-workspace="storyboard" hidden>
-      <div class="section-head"><div><h2>分镜卡片看板</h2><p>检查镜头、引用和提示词资产的匹配情况。</p></div></div>
-      <div id="storyboardWorkspace"></div>
-    </section>
     <section class="workspace-panel" data-workspace="outputs" hidden>
       <div class="section-head"><div><h2>输出预览</h2><p>查看当前项目已生成的图片与视频。</p></div></div>
       <div id="outputsWorkspace"></div>
     </section>
     <section class="workspace-panel" data-workspace="inputs" hidden>
-      <div class="section-head"><div><h2>项目输入</h2><p>创建项目，导入并保存 storyboard 与 asset prompts。</p></div></div>
+      <div class="section-head"><div><h2>项目输入</h2><p>创建项目，导入并保存图片任务与视频任务 JSON。</p></div></div>
       <div id="projectInputControls"></div>
     </section>
   </main>
@@ -694,8 +669,8 @@
     const state = {
       serverOnline: false,
       activeJobId: "",
-      storyboard: null,
-      assetPromptsText: "",
+      assetTaskCount: 0,
+      videoTaskCount: 0,
       projects: [],
       jobs: [],
       outputs: [],
@@ -718,11 +693,10 @@
       const dedicated = {
         create: "createProject",
         "save-inputs": "saveInputs",
-        "settings-save": "saveAppConfig",
-        "models-refresh": "refreshModels"
+        "settings-save": "saveAppConfig"
       }[operationKey];
       if (dedicated) buttons.add($(dedicated));
-      if (kind === "run") buttons.add($({ full: "runFull", assets: "runAssets", videos: "runVideos" }[detail]));
+      if (kind === "run") buttons.add($({ assets: "runAssets", videos: "runVideos" }[detail]));
       if (kind === "resume") {
         document.querySelectorAll(`[data-resume="${CSS.escape(detail)}"]`).forEach(button => buttons.add(button));
       }
@@ -770,11 +744,10 @@
       overview.after(tabs);
       tabs.after(...panels);
       $("jobsWorkspace").append($("jobsList"), $("jobLogs"));
-      $("storyboardWorkspace").append($("storyBoard"));
       $("outputsWorkspace").append($("previewGrid"));
       $("projectInputControls").append($("legacyInputs"));
       $("settingsControls").append($("legacySettings"));
-      ["legacyJobs", "legacyLogs", "legacyStoryboard", "legacyOutputs"].forEach(id => $(id).remove());
+      ["legacyJobs", "legacyLogs", "legacyOutputs"].forEach(id => $(id).remove());
       shell.querySelectorAll(":scope > .stack").forEach(stack => stack.remove());
     }
 
@@ -829,19 +802,6 @@
         .replaceAll('"', "&quot;");
     }
 
-    function refsFor(group) {
-      const safeGroup = group && typeof group === "object" && !Array.isArray(group) ? group : {};
-      const refs = safeGroup.references && typeof safeGroup.references === "object" && !Array.isArray(safeGroup.references)
-        ? safeGroup.references
-        : {};
-      return {
-        characters: Array.isArray(refs.characters) ? refs.characters : [],
-        crowds: Array.isArray(refs.crowds) ? refs.crowds : [],
-        scenes: Array.isArray(refs.scenes) ? refs.scenes : [],
-        props: Array.isArray(refs.props) ? refs.props : []
-      };
-    }
-
     function headingType(text, fallback = "asset") {
       if (/角色|character/i.test(text)) return "character";
       if (/场景|scene/i.test(text)) return "scene";
@@ -885,21 +845,6 @@
       return tasks;
     }
 
-    function matchedAssets(group) {
-      const refs = refsFor(group);
-      const wanted = {
-        character: new Set(refs.characters.map(v => String(v).trim().toLowerCase())),
-        crowd: new Set(refs.crowds.map(v => String(v).trim().toLowerCase())),
-        scene: new Set(refs.scenes.map(v => String(v).trim().toLowerCase())),
-        prop: new Set(refs.props.map(v => String(v).trim().toLowerCase()))
-      };
-      return parseAssetPrompts(state.assetPromptsText).filter(item => {
-        const type = String(item.type || "").trim().toLowerCase();
-        const name = String(item.name || "").trim().toLowerCase();
-        return wanted[type] && wanted[type].has(name);
-      });
-    }
-
     function setStatus(id, text, tone = "warn") {
       const node = $(id);
       node.className = "status" + (tone === "good" ? " good" : tone === "bad" ? " bad" : "");
@@ -922,27 +867,26 @@
         ["failed", "interrupted"].includes(job.status)
         && normalizeProjectPath(job.project) === normalizeProjectPath(activeProject.path)
       );
-      const groups = storyboardGroups();
       const outputCount = state.outputs.length;
 
       if (!activeProject) return { id: "next-action-create", action: "create", label: "创建项目", hint: "先建立本地项目目录" };
-      if (!groups.length || !state.assetPromptsText.trim()) return { id: "next-action-import", action: "inputs", label: "导入项目输入", hint: "补齐分镜和资产提示词" };
+      if (!state.assetTaskCount) return { id: "next-action-import", action: "inputs", label: "导入图片任务", hint: "先导入图片任务 JSON" };
       if (retryable) return { id: "next-action-resume", action: "resume", jobId: retryable.id, label: "从断点恢复", hint: "继续最近的异常任务" };
-      if (!activeProject.assets) return { id: "next-action-assets", action: "assets", label: "生成资产", hint: `${groups.length} 个分镜组已就绪` };
-      if (!activeProject.videos) return { id: "next-action-videos", action: "videos", label: "生成视频", hint: "参考资产已准备完成" };
+      if (!activeProject.assets) return { id: "next-action-assets", action: "assets", label: "生成图片", hint: `${state.assetTaskCount} 个图片任务已导入` };
+      if (!state.videoTaskCount) return { id: "next-action-import-video", action: "inputs", label: "导入视频任务", hint: "检查图片后导入视频任务 JSON" };
+      if (!activeProject.videos) return { id: "next-action-videos", action: "videos", label: "生成视频", hint: `${state.videoTaskCount} 个视频任务已导入` };
       return { id: "next-action-outputs", action: "outputs", label: "查看输出", hint: `已有 ${outputCount} 个产出` };
     }
 
     function renderOverview() {
       const activeProject = state.projects.find(project => project.path === value("projectPath"));
       const action = deriveNextAction();
-      const hasStoryboard = storyboardGroups().length > 0;
       if (activeProject) {
         setText("overviewTitle", activeProject.name || "当前项目");
-        setText("overviewCopy", `${activeProject.path} · ${hasStoryboard ? "分镜已载入" : "待导入分镜"} · ${state.assetPromptsText.trim() ? "提示词已载入" : "待导入提示词"}`);
+        setText("overviewCopy", `${activeProject.path} · 图片任务 ${state.assetTaskCount} · 视频任务 ${state.videoTaskCount}`);
       } else {
         setText("overviewTitle", "创建第一个视频项目");
-        setText("overviewCopy", "导入 storyboard.json 与 asset_prompts.md 后开始生成。");
+        setText("overviewCopy", "导入图片任务 JSON，生成并检查图片后，再导入视频任务 JSON。");
       }
       setText("metricOutputs", String(state.outputs.length));
       setText("nextActionHint", action.hint);
@@ -967,7 +911,7 @@
         copy_inputs: false,
         config: {
           api: {
-            provider: value("provider"),
+            provider: "apimart",
             image2_base_url: value("baseUrl"),
             seedance_base_url: value("baseUrl")
           },
@@ -1015,7 +959,7 @@
       const data = await api("/api/projects");
       state.projects = data.projects || [];
       const selectedPath = value("projectPath");
-      for (const id of ["projectsList", "projectSwitcher"]) {
+      for (const id of ["projectsList"]) {
         const select = $(id);
         select.innerHTML = '<option value="">未选择项目</option>';
         for (const project of state.projects) {
@@ -1032,9 +976,8 @@
     async function selectProject(path) {
       setValue("projectPath", path || "");
       setValue("projectsList", path || "");
-      setValue("projectSwitcher", path || "");
-      state.storyboard = null;
-      state.assetPromptsText = "";
+      state.assetTaskCount = 0;
+      state.videoTaskCount = 0;
       state.outputs = [];
       await loadProjectState();
       await loadOutputs();
@@ -1044,21 +987,15 @@
     async function saveInputs() {
       const payload = {
         project: value("projectPath"),
-        storyboard_text: value("storyboardText") || undefined,
-        asset_prompts_text: value("assetPromptsText") || undefined
+        asset_tasks_text: value("assetTasksText") || undefined,
+        video_tasks_text: value("videoTasksText") || undefined
       };
       await api("/api/project/inputs", {
         method: "POST",
         body: JSON.stringify(payload)
       });
-      state.assetPromptsText = value("assetPromptsText");
-      try {
-        state.storyboard = value("storyboardText") ? JSON.parse(value("storyboardText")) : null;
-      } catch (error) {
-        state.storyboard = null;
-      }
-      renderStoryboard();
       setStatus("inputStatus", "输入已保存到项目目录。", "good");
+      await loadProjectState();
       await loadProjects();
       renderOverview();
     }
@@ -1187,22 +1124,6 @@
       renderOverview();
     }
 
-    async function refreshModels() {
-      const data = await api("/api/models", {
-        method: "POST",
-        body: JSON.stringify({
-          base_url: value("baseUrl"),
-          api_key: value("apiKey"),
-          image_model: value("imageModel"),
-          video_model: value("videoModel")
-        })
-      });
-      $("modelCatalogOutput").value = JSON.stringify(data, null, 2);
-      fillSelect("imageModel", data.image_models || []);
-      fillSelect("videoModel", data.video_models || []);
-      setStatus("settingsStatus", "模型列表已刷新。", "good");
-    }
-
     function fillSelect(id, values) {
       const select = $(id);
       const current = value(id);
@@ -1222,7 +1143,6 @@
       const config = data.config || {};
       setText("configRevision", `rev ${data.revision || 0}`);
       setValue("projectName", config.projects?.default_name || "active_project");
-      setValue("provider", config.pipeline?.api?.provider || "apimart");
       setValue("baseUrl", config.pipeline?.api?.image2_base_url || "https://api.apimart.ai/v1");
       setValue("videoResolution", config.pipeline?.defaults?.resolution || "480p");
       setValue("assetConcurrency", config.pipeline?.defaults?.asset_concurrency || 4);
@@ -1308,7 +1228,7 @@
       if (invalidStructure) {
         setStatus("inputStatus", `已跳过无效分镜结构，并解析 ${groups.length} 个有效分镜。`, "bad");
       } else {
-        setStatus("inputStatus", `已解析 ${groups.length} 个分镜卡片，资产提示词 ${parseAssetPrompts(state.assetPromptsText).length} 条。`, "good");
+        setStatus("inputStatus", `Parsed ${groups.length} legacy storyboard cards.`, "good");
       }
     }
 
@@ -1316,11 +1236,10 @@
       const requestGeneration = ++state.projectStateRequestGeneration;
       const requestedProject = value("projectPath");
       if (!requestedProject) {
-        state.storyboard = null;
-        state.assetPromptsText = "";
-        setValue("storyboardText", "");
-        setValue("assetPromptsText", "");
-        renderStoryboard();
+        state.assetTaskCount = 0;
+        state.videoTaskCount = 0;
+        setValue("assetTasksText", "");
+        setValue("videoTasksText", "");
         renderOverview();
         return;
       }
@@ -1328,11 +1247,8 @@
       const data = await api(`/api/project-state?${query.toString()}`, { headers: {} });
       if (requestGeneration !== state.projectStateRequestGeneration) return;
       if (value("projectPath") !== requestedProject) return;
-      state.storyboard = data.storyboard || null;
-      state.assetPromptsText = data.asset_prompts_text || "";
-      setValue("storyboardText", state.storyboard ? JSON.stringify(state.storyboard, null, 2) : "");
-      setValue("assetPromptsText", state.assetPromptsText);
-      renderStoryboard();
+      state.assetTaskCount = Number(data.asset_tasks || 0);
+      state.videoTaskCount = Number(data.video_tasks || 0);
       renderOverview();
     }
 
@@ -1393,38 +1309,32 @@
       }
     }
 
-    async function importJsonFile(file) {
+    async function importTaskFile(file, targetId) {
       const text = await file.text();
-      state.storyboard = JSON.parse(text);
-      setValue("storyboardText", JSON.stringify(state.storyboard, null, 2));
-      renderStoryboard();
-      renderOverview();
-    }
-
-    async function importTextFile(file) {
-      state.assetPromptsText = await file.text();
-      setValue("assetPromptsText", state.assetPromptsText);
-      renderStoryboard();
-      renderOverview();
+      const parsed = JSON.parse(text);
+      if (!Array.isArray(parsed)) throw new Error("Task file must be a JSON array.");
+      setValue(targetId, JSON.stringify(parsed, null, 2));
     }
 
     function bindFileInputs() {
-      $("storyboardFile").addEventListener("change", async (event) => {
+      $("assetTasksFile").addEventListener("change", async (event) => {
         const file = event.target.files[0];
         if (!file) return;
         try {
-          await importJsonFile(file);
+          await importTaskFile(file, "assetTasksText");
+          setStatus("inputStatus", "Image task JSON loaded. Save inputs to persist it.", "good");
         } catch (error) {
-          setStatus("inputStatus", `无法导入 storyboard.json：${error.message}`, "bad");
+          setStatus("inputStatus", `Cannot import image task JSON: ${error.message}`, "bad");
         }
       });
-      $("assetPromptsFile").addEventListener("change", async (event) => {
+      $("videoTasksFile").addEventListener("change", async (event) => {
         const file = event.target.files[0];
         if (!file) return;
         try {
-          await importTextFile(file);
+          await importTaskFile(file, "videoTasksText");
+          setStatus("inputStatus", "Video task JSON loaded. Save inputs to persist it.", "good");
         } catch (error) {
-          setStatus("inputStatus", `无法导入 asset_prompts.md：${error.message}`, "bad");
+          setStatus("inputStatus", `Cannot import video task JSON: ${error.message}`, "bad");
         }
       });
     }
@@ -1435,18 +1345,14 @@
       $("saveInputs").onclick = event => withPending("save-inputs", event.currentTarget, saveInputs)
         .catch(error => setStatus("inputStatus", error.message, "bad"));
       $("refreshProjects").onclick = () => loadProjects().catch(error => setStatus("inputStatus", error.message, "bad"));
-      $("runFull").onclick = event => withPending("run:full", event.currentTarget, () => startRun("full"))
-        .catch(error => setStatus("runtimeStatus", error.message, "bad"));
       $("runAssets").onclick = event => withPending("run:assets", event.currentTarget, () => startRun("assets"))
         .catch(error => setStatus("runtimeStatus", error.message, "bad"));
       $("runVideos").onclick = event => withPending("run:videos", event.currentTarget, () => startRun("videos"))
         .catch(error => setStatus("runtimeStatus", error.message, "bad"));
       $("saveAppConfig").onclick = event => withPending("settings-save", event.currentTarget, saveAppConfig)
         .catch(error => setStatus("settingsStatus", error.message, "bad"));
-      $("refreshModels").onclick = event => withPending("models-refresh", event.currentTarget, refreshModels)
-        .catch(error => setStatus("settingsStatus", error.message, "bad"));
       $("refreshRuntime").onclick = () => refreshRuntime().catch(error => setStatus("runtimeStatus", error.message, "bad"));
-      for (const id of ["projectsList", "projectSwitcher"]) {
+      for (const id of ["projectsList"]) {
         $(id).addEventListener("change", event => selectProject(event.target.value)
           .catch(error => setStatus("inputStatus", error.message, "bad")));
       }
@@ -1500,20 +1406,6 @@
         }
         }).catch(error => setStatus("runtimeStatus", error.message, "bad"));
       };
-      $("storyboardText").addEventListener("input", () => {
-        try {
-          state.storyboard = value("storyboardText") ? JSON.parse(value("storyboardText")) : null;
-          renderStoryboard();
-          renderOverview();
-        } catch (error) {
-          setStatus("inputStatus", "storyboard.json 还不是合法 JSON。", "bad");
-        }
-      });
-      $("assetPromptsText").addEventListener("input", () => {
-        state.assetPromptsText = value("assetPromptsText");
-        renderStoryboard();
-        renderOverview();
-      });
     }
 
     async function tick() {
@@ -1535,7 +1427,6 @@
       bindEvents();
       $("jobsList").innerHTML = '<div class="status">正在加载任务记录。</div>';
       $("previewGrid").innerHTML = '<div class="status">正在加载项目输出。</div>';
-      renderStoryboard();
       renderOverview();
       await detectServer();
       if (!state.serverOnline) return;
@@ -1546,7 +1437,6 @@
         if (match) {
           setValue("projectPath", match.path);
           setValue("projectsList", match.path);
-          setValue("projectSwitcher", match.path);
         }
       }
       await loadProjectState().catch(() => {});
