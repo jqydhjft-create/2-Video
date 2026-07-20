@@ -620,6 +620,7 @@ def run_batch(args: argparse.Namespace, kind: str) -> None:
                 record["url"] = urls[0]
         return task["id"], record
 
+    failures = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
         futures = [pool.submit(submit_and_poll, task) for task in pending]
         for future in concurrent.futures.as_completed(futures):
@@ -629,14 +630,22 @@ def run_batch(args: argparse.Namespace, kind: str) -> None:
                 write_json(manifest_path, manifest)
                 print(f"completed {task_id}")
             except Exception as exc:
+                failures += 1
                 append_jsonl(paths["errors"], {"stage": kind, "error": str(exc), "time": time.time()})
                 print(f"failed: {exc}", file=sys.stderr)
     print(f"wrote {manifest_path}")
+    if failures:
+        die(f"{failures} {kind} task(s) failed; see {paths['errors']}")
 
 
 def project_report(project: Path, strict: bool = False) -> dict[str, Any]:
     paths = project_paths(project)
+    asset_tasks_path = paths["asset_tasks"] if paths["asset_tasks"].exists() else paths["input_asset_tasks"]
+    video_tasks_path = paths["video_tasks"] if paths["video_tasks"].exists() else paths["input_video_tasks"]
+    asset_tasks = read_json(asset_tasks_path, default=[]) if asset_tasks_path.exists() else []
+    video_tasks = read_json(video_tasks_path, default=[]) if video_tasks_path.exists() else []
     video_manifest = read_json(paths["video_manifest"], default={})
+    asset_manifest = read_json(paths["asset_manifest"], default={})
     missing_output_files = 0
     if strict:
         for item in video_manifest.values() if isinstance(video_manifest, dict) else []:
@@ -647,18 +656,21 @@ def project_report(project: Path, strict: bool = False) -> dict[str, Any]:
     report = {
         "storyboard": paths["storyboard"].exists(),
         "asset_prompts": paths["asset_prompts"].exists(),
-        "asset_tasks": len(read_json(paths["asset_tasks"], default=[])),
-        "asset_manifest": len(read_json(paths["asset_manifest"], default={})),
-        "video_tasks": len(read_json(paths["video_tasks"], default=[])),
+        "asset_tasks": len(asset_tasks) if isinstance(asset_tasks, list) else 0,
+        "asset_manifest": len(asset_manifest) if isinstance(asset_manifest, dict) else 0,
+        "video_tasks": len(video_tasks) if isinstance(video_tasks, list) else 0,
         "video_manifest": len(video_manifest),
         "errors": paths["errors"].exists(),
     }
     if strict:
         report["missing_output_files"] = missing_output_files
         report["ok"] = (
-            report["storyboard"]
-            and report["asset_prompts"]
+            report["asset_tasks"] > 0
+            and report["asset_manifest"] >= report["asset_tasks"]
+            and report["video_tasks"] > 0
+            and report["video_manifest"] >= report["video_tasks"]
             and missing_output_files == 0
+            and not report["errors"]
         )
     return report
 
@@ -666,6 +678,8 @@ def project_report(project: Path, strict: bool = False) -> dict[str, Any]:
 def check_project(args: argparse.Namespace) -> None:
     report = project_report(args.project, strict=args.strict)
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    if args.strict and not report.get("ok"):
+        raise SystemExit(1)
 
 
 def main() -> None:

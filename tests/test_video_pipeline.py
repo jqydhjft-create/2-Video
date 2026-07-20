@@ -2,6 +2,7 @@ import importlib.util
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -328,6 +329,56 @@ class VideoPipelineTests(unittest.TestCase):
 
         self.assertEqual(report["missing_output_files"], 1)
         self.assertFalse(report["ok"])
+
+    def test_project_report_strict_accepts_structured_task_workflow(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            output = project / "output" / "videos" / "group_001_1.mp4"
+            output.parent.mkdir(parents=True)
+            output.write_bytes(b"video")
+            paths = video_pipeline.project_paths(project)
+            video_pipeline.write_json(paths["asset_tasks"], [{"id": "asset_001", "prompt": "portrait"}])
+            video_pipeline.write_json(paths["asset_manifest"], {"asset_001": {"files": ["asset.png"]}})
+            video_pipeline.write_json(paths["video_tasks"], [{"id": "group_001", "prompt": "motion"}])
+            video_pipeline.write_json(paths["video_manifest"], {"group_001": {"files": [str(output)]}})
+
+            report = video_pipeline.project_report(project, strict=True)
+
+        self.assertTrue(report["ok"])
+
+    def test_check_project_strict_exits_nonzero_when_report_is_not_ok(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    video_pipeline.check_project(type("Args", (), {"project": project, "strict": True})())
+
+    def test_run_batch_exits_nonzero_when_task_submission_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            paths = video_pipeline.project_paths(project)
+            video_pipeline.write_json(
+                paths["video_tasks"],
+                [{"id": "group_001", "prompt": "motion", "image_urls": ["https://example.test/a.png"]}],
+            )
+            original_request_json = video_pipeline.request_json
+            original_env = os.environ.get("APIMART_API_KEY")
+            video_pipeline.request_json = lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("HTTP 402"))
+            os.environ["APIMART_API_KEY"] = "real-key"
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        video_pipeline.run_batch(
+                            type("Args", (), {"project": project, "download": False, "force": False, "concurrency": 1})(),
+                            "video",
+                        )
+            finally:
+                video_pipeline.request_json = original_request_json
+                if original_env is None:
+                    os.environ.pop("APIMART_API_KEY", None)
+                else:
+                    os.environ["APIMART_API_KEY"] = original_env
 
 
 if __name__ == "__main__":
