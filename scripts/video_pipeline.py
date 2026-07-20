@@ -208,6 +208,39 @@ def asset_urls(asset_manifest: dict[str, Any]) -> list[str]:
     return list(dict.fromkeys(urls))
 
 
+def asset_url_for_id(asset_manifest: dict[str, Any], asset_id: str) -> str:
+    item = asset_manifest.get(asset_id) if isinstance(asset_manifest, dict) else None
+    if not isinstance(item, dict):
+        die(f"video task references missing asset_id: {asset_id}")
+    if item.get("url"):
+        return str(item["url"])
+    for url in item.get("urls") or []:
+        if isinstance(url, str) and url:
+            return url
+    die(f"video task references asset without url: {asset_id}")
+
+
+def resolve_video_asset_references(task: dict[str, Any], asset_manifest: dict[str, Any]) -> dict[str, Any]:
+    resolved = dict(task)
+    asset_ids = [str(item) for item in resolved.pop("asset_ids", []) if str(item)]
+    if asset_ids:
+        existing_urls = [str(url) for url in resolved.get("image_urls") or [] if isinstance(url, str) and url]
+        resolved["image_urls"] = list(dict.fromkeys([*existing_urls, *[asset_url_for_id(asset_manifest, item) for item in asset_ids]]))
+
+    roles = []
+    for item in resolved.get("image_with_roles") or []:
+        if not isinstance(item, dict):
+            continue
+        next_item = dict(item)
+        asset_id = next_item.pop("asset_id", None)
+        if asset_id and not next_item.get("url"):
+            next_item["url"] = asset_url_for_id(asset_manifest, str(asset_id))
+        roles.append(next_item)
+    if roles:
+        resolved["image_with_roles"] = roles
+    return resolved
+
+
 def asset_urls_for_group(asset_manifest: dict[str, Any], group: dict[str, Any]) -> list[str]:
     refs = group.get("references") or {}
     wanted = {
@@ -237,6 +270,7 @@ def task_signature(task: dict[str, Any], model: str, defaults: dict[str, Any]) -
         "model": task.get("model") or model,
         "prompt": task.get("prompt"),
         "image_urls": task.get("image_urls") or [],
+        "image_with_roles": task.get("image_with_roles") or [],
         "size": (
             task.get("size")
             or task.get("ratio")
@@ -511,6 +545,9 @@ def run_batch(args: argparse.Namespace, kind: str) -> None:
         async_task = True
 
     tasks = read_json(tasks_path)
+    if kind == "video":
+        asset_manifest = read_json(paths["asset_manifest"], default={})
+        tasks = [resolve_video_asset_references(task, asset_manifest) for task in tasks]
     manifest = read_json(manifest_path, default={})
     provider = cfg["api"].get("provider", "ark")
     pending = [

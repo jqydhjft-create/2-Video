@@ -175,6 +175,56 @@ class VideoPipelineTests(unittest.TestCase):
             video_pipeline.task_signature(other, "doubao-seedance-2.0", {"resolution": "480p"}),
         )
 
+    def test_resolves_video_asset_ids_from_asset_manifest(self):
+        manifest = {
+            "character_001": {"url": "https://cdn.test/character.png"},
+            "scene_001": {"urls": ["https://cdn.test/scene.png"]},
+        }
+        task = {
+            "id": "group_001",
+            "prompt": "motion",
+            "asset_ids": ["character_001", "scene_001"],
+        }
+
+        resolved = video_pipeline.resolve_video_asset_references(task, manifest)
+
+        self.assertEqual(
+            resolved["image_urls"],
+            ["https://cdn.test/character.png", "https://cdn.test/scene.png"],
+        )
+        self.assertNotIn("asset_ids", resolved)
+
+    def test_resolves_image_with_roles_asset_ids_from_asset_manifest(self):
+        manifest = {
+            "character_001": {"url": "https://cdn.test/character.png"},
+            "scene_001": {"url": "https://cdn.test/scene.png"},
+        }
+        task = {
+            "id": "group_001",
+            "prompt": "motion",
+            "image_with_roles": [
+                {"asset_id": "character_001", "role": "character"},
+                {"asset_id": "scene_001", "role": "scene"},
+            ],
+        }
+
+        resolved = video_pipeline.resolve_video_asset_references(task, manifest)
+
+        self.assertEqual(
+            resolved["image_with_roles"],
+            [
+                {"url": "https://cdn.test/character.png", "role": "character"},
+                {"url": "https://cdn.test/scene.png", "role": "scene"},
+            ],
+        )
+
+    def test_missing_video_asset_id_fails_before_paid_request(self):
+        with self.assertRaises(SystemExit):
+            video_pipeline.resolve_video_asset_references(
+                {"id": "group_001", "prompt": "motion", "asset_ids": ["missing_asset"]},
+                {},
+            )
+
     def test_storyboard_prompt_reads_direct_segments(self):
         group = {
             "id": 1,
