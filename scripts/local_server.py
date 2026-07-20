@@ -545,6 +545,17 @@ def resume_job(job_id: str, data: dict[str, Any] | None = None) -> dict[str, Any
         job = JOBS[job_id]
         if job.get("status") == "running":
             raise RuntimeError("job is already running")
+        resume_data = {
+            "project": job.get("project"),
+            "mode": job.get("mode"),
+            **(data or {}),
+        }
+        current_steps = build_job(job_id, resume_data)["steps"]
+        current_step_ids = [step.get("id") for step in current_steps]
+        existing_step_ids = [step.get("id") for step in job.get("steps", [])]
+        if existing_step_ids != current_step_ids:
+            job["steps"] = current_steps
+            job["progress"] = 0
         if not next_runnable_steps(job):
             raise RuntimeError("job has no remaining steps to resume")
         if data:

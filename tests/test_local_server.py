@@ -161,6 +161,33 @@ class LocalServerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unsupported mode"):
                 local_server.build_job("job-1", {"project": str(project), "mode": "full"})
 
+    def test_resume_rebuilds_legacy_prepare_steps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp) / "episode_lab"
+            local_server.JOBS["legacy-job"] = {
+                "id": "legacy-job",
+                "mode": "assets",
+                "project": str(project),
+                "status": "failed",
+                "resume_count": 0,
+                "logs": [],
+                "progress": 0,
+                "steps": [
+                    {"id": "prepare-assets", "status": "failed", "gate": "cpu", "command": ["python", "old"]},
+                    {"id": "generate-assets", "status": "queued", "gate": "asset", "command": ["python", "old"]},
+                ],
+            }
+
+            original_state_path = local_server.RUNTIME_STATE_PATH
+            local_server.RUNTIME_STATE_PATH = Path(tmp) / "runtime_state.json"
+            try:
+                job = local_server.resume_job("legacy-job", {"project": str(project), "mode": "assets"})
+            finally:
+                local_server.RUNTIME_STATE_PATH = original_state_path
+
+        self.assertEqual([step["id"] for step in job["steps"]], ["generate-assets"])
+        self.assertNotIn("prepare-assets", str(job["steps"]))
+
     def test_mark_interrupted_jobs_converts_running_jobs(self):
         local_server.JOBS["job-1"] = {
             "id": "job-1",
