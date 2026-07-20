@@ -249,6 +249,13 @@ def parse_task_array(text: str, field_name: str) -> list[dict[str, Any]]:
         value = json.loads(text)
     except json.JSONDecodeError as exc:
         raise ValueError(f"{field_name} must be valid JSON: {exc}") from exc
+    if isinstance(value, dict):
+        if value.get("$schema"):
+            raise ValueError(f"{field_name} looks like a JSON schema; import the generated task JSON file instead")
+        for key in ("tasks", "asset_tasks", "video_tasks"):
+            if isinstance(value.get(key), list):
+                value = value[key]
+                break
     if not isinstance(value, list):
         raise ValueError(f"{field_name} must be a JSON array")
     tasks: list[dict[str, Any]] = []

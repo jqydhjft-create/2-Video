@@ -196,6 +196,18 @@ class UIContractTests(unittest.TestCase):
         missing = [marker for marker in markers if marker not in self.html]
         self.assertFalse(missing, f"Missing job pagination/delete markers: {missing}")
 
+    def test_task_import_accepts_wrappers_and_reports_schema_files(self):
+        markers = (
+            "function normalizeTaskFilePayload(parsed, targetId)",
+            "parsed.$schema",
+            "video_tasks",
+            "asset_tasks",
+            "Task file looks like a JSON schema",
+        )
+
+        missing = [marker for marker in markers if marker not in self.html]
+        self.assertFalse(missing, f"Missing task import normalization markers: {missing}")
+
     def test_settings_drawer_is_modal_and_manages_focus(self):
         markers = (
             'role="dialog"',

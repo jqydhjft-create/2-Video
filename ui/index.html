@@ -1167,11 +1167,25 @@
       }
     }
 
+    function normalizeTaskFilePayload(parsed, targetId) {
+      if (Array.isArray(parsed)) return parsed;
+      if (parsed && typeof parsed === "object") {
+        if (parsed.$schema) throw new Error("Task file looks like a JSON schema. Import the generated task JSON file instead.");
+        const preferredKeys = targetId === "videoTasksText"
+          ? ["video_tasks", "tasks", "asset_tasks"]
+          : ["asset_tasks", "tasks", "video_tasks"];
+        for (const key of preferredKeys) {
+          if (Array.isArray(parsed[key])) return parsed[key];
+        }
+      }
+      throw new Error("Task file must be a JSON array, or an object with tasks, asset_tasks, or video_tasks.");
+    }
+
     async function importTaskFile(file, targetId) {
       const text = await file.text();
       const parsed = JSON.parse(text);
-      if (!Array.isArray(parsed)) throw new Error("Task file must be a JSON array.");
-      setValue(targetId, JSON.stringify(parsed, null, 2));
+      const tasks = normalizeTaskFilePayload(parsed, targetId);
+      setValue(targetId, JSON.stringify(tasks, null, 2));
     }
 
     function bindFileInputs() {

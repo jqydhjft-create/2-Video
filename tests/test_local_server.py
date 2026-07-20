@@ -31,6 +31,21 @@ class LocalServerTests(unittest.TestCase):
         self.assertEqual(result["video_models"], ["doubao-seedance-2.0"])
         self.assertNotIn("session-secret", json.dumps(result))
 
+    def test_parse_task_array_accepts_common_wrapper_objects(self):
+        tasks = local_server.parse_task_array(
+            json.dumps({"video_tasks": [{"id": "group_001", "prompt": "motion"}]}),
+            "video_tasks_text",
+        )
+
+        self.assertEqual(tasks, [{"id": "group_001", "prompt": "motion"}])
+
+    def test_parse_task_array_reports_schema_file_import(self):
+        with self.assertRaisesRegex(ValueError, "schema"):
+            local_server.parse_task_array(
+                json.dumps({"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "array"}),
+                "video_tasks_text",
+            )
+
     def test_delete_job_removes_finished_job_and_persists_state(self):
         local_server.JOBS["job-1"] = {
             "id": "job-1",
