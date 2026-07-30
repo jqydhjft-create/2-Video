@@ -1,49 +1,45 @@
 # Image2 Video Pipeline
 
-`Image2 Video Pipeline` is a standalone local Web application. It turns
-`storyboard.json` and `asset_prompts.md` into image-generation tasks,
-video-generation tasks, manifests, downloaded outputs, and a browser control console.
-The product is the local Python server and its desktop browser UI.
+`Image2 Video Pipeline` 是一个独立运行在本机的 Web 应用。它将
+`storyboard.json` 和 `asset_prompts.md` 转换为图片生成任务、视频生成任务、
+任务清单、下载结果及浏览器控制台。产品由本地 Python 服务和桌面浏览器 UI 组成。
 
-## Desktop workflow
+## 桌面端工作流
 
-The control console is designed for desktop browsers. Select or create a project,
-review its status and next action in the overview, then move between four workspace
-tabs without reloading the page: **Jobs**, **Storyboard**, **Output Preview**, and
-**Project Inputs**. Jobs and logs share a split view; the other tabs keep project
-source material, storyboard state, and generated media separated.
+控制台面向桌面浏览器设计。创建或选择项目后，可在项目总览中查看状态和下一步操作，
+并在无需刷新页面的四个工作区之间切换：**任务**、**分镜看板**、**输出预览**和
+**项目输入**。任务与日志采用分栏显示，其余工作区分别展示项目源材料、分镜状态与
+生成媒体。
 
-Base URL, fixed APIMart model IDs, resolution, concurrency, and gate controls live
-in the **Advanced Settings** panel. Saved non-secret settings apply to subsequent
-jobs. API keys must come from environment variables or the session-only API Key
-field; the field remains in browser memory for the current session and is never
-written to app or project configuration.
+基础地址、固定的 APIMart 模型 ID、分辨率、并发数和闸门控制位于**高级设置**面板。
+保存后的非敏感设置会应用到后续任务。API Key 必须来自环境变量或仅当前会话有效的
+API Key 输入框；该输入框只保留在浏览器内存中，绝不会写入应用或项目配置。
 
-## Run the app
+## 启动应用
 
-Open the control console:
+打开控制台：
 
 ```powershell
 .\open_app.cmd
 ```
 
-Or start the server manually:
+或者手动启动服务：
 
 ```powershell
 python app.py
 ```
 
-Then open [http://127.0.0.1:8765/ui/](http://127.0.0.1:8765/ui/).
+随后在浏览器打开 [http://127.0.0.1:8765/ui/](http://127.0.0.1:8765/ui/)。
 
-## CLI workflow
+## 命令行工作流
 
-Create a project:
+创建项目：
 
 ```powershell
 python scripts\video_pipeline.py init-project .\projects\my_project
 ```
 
-Put `storyboard.json` and `asset_prompts.md` into `input/`, then run:
+将 `storyboard.json` 和 `asset_prompts.md` 放入项目的 `input/` 目录，然后运行：
 
 ```powershell
 python scripts\video_pipeline.py prepare-assets .\projects\my_project
@@ -53,56 +49,50 @@ python scripts\video_pipeline.py generate-videos .\projects\my_project --downloa
 python scripts\video_pipeline.py check .\projects\my_project --strict
 ```
 
-## Layout
+## 目录说明
 
-- `app.py`: standalone application entrypoint
-- `config/app_config.json`: application-wide defaults for the local server and UI
-- `scripts/local_server.py`: local HTTP server for the browser UI and job execution
-- `scripts/video_pipeline.py`: batch pipeline CLI
-- `ui/index.html`: browser control console
-- `projects/`: local project workspace folders
+- `app.py`：独立应用入口。
+- `config/app_config.json`：本地服务与控制台的全局默认配置。
+- `scripts/local_server.py`：浏览器 UI 和任务执行使用的本地 HTTP 服务。
+- `scripts/video_pipeline.py`：批量视频管线命令行工具。
+- `ui/index.html`：浏览器控制台。
+- `projects/`：本地项目工作目录。
 
-## Preferred entrypoints
+## 推荐入口
 
-- Start the app UI: `.\open_app.cmd`
-- Start the app server directly: `python app.py`
+- 启动浏览器控制台：`.\open_app.cmd`
+- 直接启动本地服务：`python app.py`
 
-## Configuration Layers
+## 配置层级
 
-- `config/app_config.json`: app-wide defaults used by the server and control console
-- `projects/<name>/config/config.json`: project-specific pipeline settings
-- Environment variables: per-run overrides for API keys, models, and endpoints
+- `config/app_config.json`：服务与控制台使用的应用级默认配置。
+- `projects/<name>/config/config.json`：单个项目的视频管线配置。
+- 环境变量：API Key、模型和接口地址的本次运行覆盖项。
 
-New projects created from the control console inherit their initial pipeline config
-from `config/app_config.json`.
+通过控制台创建的新项目会从 `config/app_config.json` 继承初始管线配置。
 
-Local `projects/` content, generated runtime state and logs, and `dist/` archives are
-working data, not release source data. They are intentionally omitted from source
-release packages, along with caches and `.env` files.
+本地 `projects/` 内容、运行状态、日志和 `dist/` 压缩包都属于工作数据，不是发布源码。
+它们与缓存、`.env` 文件一起被刻意排除在版本库和源码发布包之外。
 
-## Package
+## 打包
 
-Source releases are published from
-[https://github.com/jqydhjft-create/2-Video](https://github.com/jqydhjft-create/2-Video).
+源码发布地址：[jqydhjft-create/2-Video](https://github.com/jqydhjft-create/2-Video)。
 
-Build the versioned source release:
+构建带版本号的源码包：
 
 ```powershell
 python scripts\package_release.py --version 0.1.0
 ```
 
-The builder writes and structurally verifies a temporary archive in `dist/`, then
-atomically replaces any previous archive at the destination only after verification
-succeeds. The generated release ZIP remains ignored and is not committed to the
-repository.
+构建器会先在 `dist/` 中生成并完成结构校验，确认成功后才以原子方式替换目标压缩包。
+生成的 ZIP 被忽略，不会提交到仓库。
 
-Structurally verify an existing archive without rebuilding or extracting it:
+仅对既有压缩包做结构校验，无需重新构建或解压：
 
 ```powershell
 python scripts\package_release.py --verify-only dist\2-video-v0.1.0.zip
 ```
 
-Structural verification checks archive identity, paths, entry types, resource limits,
-and the approved runtime contents. The separate release process performs temporary
-extraction, Python compilation, and runtime smoke checks for `/api/health` and `/ui`;
-those startup checks are intentionally not part of `--verify-only`.
+结构校验会检查压缩包身份、路径、条目类型、资源限制和允许的运行文件。完整发布流程还会
+临时解压、编译 Python 文件，并对 `/api/health` 和 `/ui` 做启动烟测；这些启动检查不属于
+`--verify-only` 的范围。
