@@ -63,22 +63,11 @@ python scripts\video_pipeline.py check .\projects\my_project --strict
 - `scripts/video_pipeline.py`: batch pipeline CLI
 - `ui/index.html`: browser control console
 - `projects/`: local project workspace folders
-- `integrations/codex/`: optional Codex and MCP integration assets
-- `integrations/legacy/`: notes about compatibility shims kept at the repo root
-
-## Optional integration
-
-If you want to expose the app to Codex or another MCP client, the integration assets
-live under `integrations/codex/`. The primary MCP entrypoint is
-`integrations/codex/mcp_server.py`. The root `.mcp.json`, `.codex-plugin/`,
-`scripts/mcp_server.py`, and `open_control_panel.cmd` entries remain only as
-compatibility shims around that integration layer.
 
 ## Preferred entrypoints
 
 - Start the app UI: `.\open_app.cmd`
 - Start the app server directly: `python app.py`
-- Start MCP for Codex: `python integrations/codex/mcp_server.py`
 
 ## Configuration Layers
 
@@ -92,14 +81,6 @@ from `config/app_config.json`.
 Local `projects/` content, generated runtime state and logs, and `dist/` archives are
 working data, not release source data. They are intentionally omitted from source
 release packages, along with caches and `.env` files.
-
-## Tests
-
-Run the complete standard-library test suite from the repository root:
-
-```powershell
-python -m unittest discover -s tests
-```
 
 ## Package
 

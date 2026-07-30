@@ -29,9 +29,7 @@ REQUIRED_FILES = (
 ROOT_FILES = (
     "app.py",
     "open_app.cmd",
-    "open_control_panel.cmd",
     "README.md",
-    ".mcp.json",
 )
 
 ALLOWED_EXACT_MEMBERS = set(ROOT_FILES) | {
@@ -40,10 +38,7 @@ ALLOWED_EXACT_MEMBERS = set(ROOT_FILES) | {
 }
 
 ALLOWED_TREE_SUFFIXES = {
-    ".codex-plugin": {".json", ".md"},
-    "integrations": {".json", ".md", ".py"},
     "scripts": {".ps1", ".py"},
-    "skills": {".json", ".md", ".py", ".txt", ".yaml", ".yml"},
     "templates": {".example", ".json", ".md", ".txt"},
 }
 
