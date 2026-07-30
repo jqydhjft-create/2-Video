@@ -1,11 +1,9 @@
 # Image2 Video Pipeline
 
-`Image2 Video Pipeline` is a standalone local application for turning
-`storyboard.json` and `asset_prompts.md` into image-generation tasks, video-generation
-tasks, manifests, downloaded outputs, and a browser-based control console.
-
-The Codex/MCP files in this repository are optional integration layers. The app itself
-is the local Python server plus the browser UI.
+`Image2 Video Pipeline` is a standalone local Web application. It turns
+`storyboard.json` and `asset_prompts.md` into image-generation tasks,
+video-generation tasks, manifests, downloaded outputs, and a browser control console.
+The product is the local Python server and its desktop browser UI.
 
 ## Desktop workflow
 
@@ -95,8 +93,8 @@ python scripts\package_release.py --version 0.1.0
 
 The builder writes and structurally verifies a temporary archive in `dist/`, then
 atomically replaces any previous archive at the destination only after verification
-succeeds. The generated release ZIP remains ignored and is attached to GitHub
-Releases; it is not committed to the repository.
+succeeds. The generated release ZIP remains ignored and is not committed to the
+repository.
 
 Structurally verify an existing archive without rebuilding or extracting it:
 
